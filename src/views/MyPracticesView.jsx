@@ -4,14 +4,13 @@ import KickableBall from '../components/KickableBall.jsx'
 import PracticePreparation from '../components/PracticePreparation.jsx'
 import PracticeSequence from '../components/PracticeSequence.jsx'
 import Reveal from '../components/Reveal.jsx'
+import { newestSessions } from '../domain/player-history.js'
 import { practiceKey } from '../domain/practice-favorites.js'
 import { Button, EmptyState, countLabel } from '../components/ui.jsx'
 
 export function recentPractices(history = []) {
   const found = new Set()
-  return history
-    .slice()
-    .reverse()
+  return newestSessions(history.slice().reverse())
     .filter((session) => {
       const assignment = session.assignment
       if (!assignment?.drills?.length || found.has(practiceKey(assignment))) return false
@@ -212,7 +211,7 @@ export default function MyPracticesView({
                 chosen={practice === chosen}
                 starred={savedKeys.has(practiceKey(practice))}
                 onSelect={() => setSelected(practice === chosen ? '' : practiceKey(practice))}
-                onStart={onStart}
+                onStart={(practice) => onStart(practice, tab === 'saved' ? 'saved' : 'repeat')}
                 onAdapt={onAdapt}
                 onShare={onShare}
                 onStar={onStar ? toggleSaved : undefined}

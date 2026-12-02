@@ -128,9 +128,7 @@ export default function PracticeView({
               ? 'Your video review is saved. No athletic work was recorded.'
               : complete
                 ? ''
-                : selfPaced
-                  ? 'Saved, including drills left unfinished.'
-                  : 'Saved, including sets left unfinished.'}
+                : 'Resume this session from History.'}
         </p>
         <SessionRecap
           session={finishedSession}

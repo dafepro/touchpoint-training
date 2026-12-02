@@ -3,6 +3,10 @@ import { clone, quantity, requireId, validateAssignment } from './content.js'
 import { prescribedWarmup } from './practice-timing.js'
 
 const OBSERVED_GAP_MS = 2500
+export const sessionOrigins = Object.freeze({
+  featured: 'Featured', assigned: 'Assigned', personal: 'Self-made', saved: 'Playbook',
+  shared: 'Shared link', random: 'Surprise me', repeat: 'Repeat'
+})
 const phases = ['warmup', 'ready', 'working', 'review', 'rest', 'complete']
 const at = (value) => {
   if (!Number.isFinite(value) || value < 0) throw new Error('A valid timestamp is required')
@@ -81,6 +85,19 @@ export function createStartedSession(assignment, { id, now, commandId = `start-$
     return session
   }
   return reduceSession(session, { type: 'START', id: commandId, sessionId: id, rowId: session.currentRowId, now })
+}
+// Reopen the original prescription and its recorded quantities. Closed time never runs a clock.
+export function resumeSavedSession(saved, now) {
+  if (saved.status !== 'partial') throw new Error('Only partial sessions can be resumed.')
+  const session = clone(saved)
+  const selectedDrill = current(session)?.drillId
+  for (const row of session.rows) {
+    if (row.status === 'done' && !row.prescriptionMet) row.status = 'stopped'
+  }
+  const row = session.rows.find(item => item.drillId === selectedDrill && pending(item)) || session.rows.find(pending)
+  if (!row) throw new Error('This session has no remaining work.')
+  Object.assign(session, { currentRowId: row.id, endedAt: null, status: 'active', phase: 'ready', lastCompletion: null })
+  return reduceSession(session, { type: 'START', id: crypto.randomUUID(), sessionId: session.id, rowId: row.id, now })
 }
 function advance(session, row) {
   const next = nextUnfinished(session, row)
@@ -279,6 +296,18 @@ export function reduceSession(original, command) {
       if (session.phase !== 'ready' || row?.mode !== 'watch') return original
       record(session, row, null, now)
       break
+    case 'COUNT_REPS': {
+      if (session.phase !== 'working' || row?.mode !== 'reps' || command.rowId !== row.id) return original
+      const count = [1, -1].includes(command.delta)
+        ? Math.max(0, Math.min(10000, (row.actual || 0) + command.delta))
+        : command.actual
+      quantity(count, 'Actual repetitions', 10000)
+      if (!Number.isInteger(count)) throw new Error('Actual repetitions must be whole')
+      if (row.actual === count) return original
+      row.actual = count
+      row.status = 'stopped'
+      break
+    }
     case 'STOP':
       if (session.phase !== 'working' && session.phase !== 'review') return original
       checkpointPractice(session, now)
@@ -484,6 +513,7 @@ export function validateSession(session) {
   requireId(session.id, 'Session ID')
   at(session.startedAt)
   if (session.coachAssignmentId != null) requireId(session.coachAssignmentId, 'Coach assignment ID')
+  if (session.origin != null && !Object.hasOwn(sessionOrigins, session.origin)) throw new Error('Invalid session origin')
   const expected = createSession(session.assignment, { id: session.id, now: session.startedAt })
   if (session.assignmentId !== expected.assignmentId || session.assignmentRevision !== expected.assignmentRevision)
     throw new Error('Session assignment identity is inconsistent')

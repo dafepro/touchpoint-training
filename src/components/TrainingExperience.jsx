@@ -80,7 +80,8 @@ function TrainingExperienceView({
   const [dialog, setDialog] = useState(null)
   const [finished, setFinished] = useState(null)
   const [finishingSession, setFinishingSession] = useState(null)
-  const [actual, setActual] = useState('')
+  const [actualDraft, setActual] = useState(null)
+  const actual = actualDraft ?? view?.currentRow?.actual ?? 0
   const [removalPending, setRemovalPending] = useState(false)
   const [removalError, setRemovalError] = useState('')
   const [message, setMessage] = useState('')
@@ -433,12 +434,12 @@ function TrainingExperienceView({
       view.phase === 'review'
         ? Math.max(view.currentRow.actual || 0, Math.min(view.currentRow.target, Math.floor(view.elapsedSec)))
         : view.currentRow.mode === 'reps'
-          ? view.currentRow.actual || 0
+          ? null
           : view.currentRow.target
-    setActual(offered ?? '')
+    setActual(offered)
   }, [view?.currentRow?.id, view?.phase])
 
-  const begin = async (assignment, coachAssignmentId) => {
+  const begin = async (assignment, origin = 'personal', coachAssignmentId) => {
     if (readOnly || starting) return
     setMessage('')
     if (active) {
@@ -447,7 +448,7 @@ function TrainingExperienceView({
     }
     setStarting(true)
     try {
-      const next = await controller.start(assignment, coachAssignmentId)
+      const next = await controller.start(assignment, origin, coachAssignmentId)
       if (next?.activeSession) {
         setFinished(null)
         navigate('practice')
@@ -550,8 +551,27 @@ function TrainingExperienceView({
   }
   const resumePractice = async () => {
     await resumePausedWork()
+    setDialog(null)
     setFinished(null)
     navigate('practice')
+  }
+  const resumeSaved = async (session) => {
+    if (readOnly || starting) return
+    if (active) {
+      setDialog({ type: 'existing' })
+      return
+    }
+    setStarting(true)
+    try {
+      const next = await controller.resumePartial(session.id)
+      if (next?.activeSession) {
+        setFinished(null)
+        setDialog(null)
+        navigate('practice')
+      }
+    } finally {
+      setStarting(false)
+    }
   }
   const requestDelete = (session) => {
     setRemovalError('')
@@ -695,7 +715,7 @@ function TrainingExperienceView({
                       activeSession={active}
                       onResume={resumePractice}
                       disabled={readOnly || starting}
-                      onStart={begin}
+                      onStart={(practice, id) => begin(practice, 'assigned', id)}
                       fallback={
                         <TodayView
                           compact
@@ -705,7 +725,7 @@ function TrainingExperienceView({
                           activeSession={active}
                           sample={sample}
                           disabled={readOnly || starting}
-                          onStart={readOnly ? undefined : () => begin(currentAssignment)}
+                          onStart={readOnly ? undefined : () => begin(currentAssignment, 'featured')}
                           onResume={resumePractice}
                           onOpenDrill={previewDrill}
                           onWatchDrill={watchDrill}
@@ -874,7 +894,7 @@ function TrainingExperienceView({
                     <RandomPracticeView
                       library={library}
                       history={progress.sessions}
-                      onStart={begin}
+                      onStart={(practice) => begin(practice, 'random')}
                       onOpenDrill={previewDrill}
                       onWatchDrill={watchDrill}
                       disabled={readOnly || starting}
@@ -929,7 +949,7 @@ function TrainingExperienceView({
                       readOnly
                         ? undefined
                         : () => {
-                            if (keepPractice(shared.assignment)) void begin(shared.assignment)
+                            if (keepPractice(shared.assignment)) void begin(shared.assignment, 'shared')
                           }
                     }
                     onResume={resumePractice}
@@ -968,12 +988,12 @@ function TrainingExperienceView({
                 coach={route === 'assignments-coach'}
                 practices={catalog.assignments}
                 sessions={progress.sessions}
-                onStart={begin}
+                onStart={(practice, id) => begin(practice, 'assigned', id)}
               />
             )}
             {route === 'history' && (
               <HistoryView
-                assignments={catalog.assignments}
+                onResumeSaved={readOnly || starting ? undefined : resumeSaved}
                 sessions={[...(active ? [active] : []), ...progress.sessions]}
                 onOpenSession={(session) => setDialog({ type: 'session', session })}
                 onResume={resumePractice}
@@ -984,7 +1004,7 @@ function TrainingExperienceView({
             {route === 'me' && (
               <MeView
                 databaseName={databaseName}
-                assignments={catalog.assignments}
+                onResumeSaved={readOnly || starting ? undefined : resumeSaved}
                 sessions={[...(active ? [active] : []), ...progress.sessions.slice().reverse()]}
                 onOpenSession={(session) => setDialog({ type: 'session', session })}
                 onResume={resumePractice}
@@ -1051,7 +1071,18 @@ function TrainingExperienceView({
                 onRecordStopped={readOnly ? undefined : () => recordWork('DONE')}
                 onReviewUnfinished={readOnly ? undefined : () => send('STOP')}
                 actualValue={actual}
-                onActualChange={readOnly ? undefined : setActual}
+                onActualChange={readOnly ? undefined : (value, delta) => {
+                  if (view?.phase === 'working' && drill?.mode === 'reps' && delta != null) {
+                    setActual(null)
+                    void send('COUNT_REPS', { delta })
+                    return
+                  }
+                  setActual(value)
+                  const reps = Number(value)
+                  if (view?.phase === 'working' && drill?.mode === 'reps' && value !== '' &&
+                      Number.isInteger(reps) && reps >= 0 && reps <= 10000)
+                    void send('COUNT_REPS', { actual: reps })
+                }}
                 onMediaError={onMediaError}
                 sample={sample}
                 saved={!!finished}
@@ -1206,14 +1237,14 @@ function TrainingExperienceView({
                   disabled={removalPending || readOnly}
                   onClick={() => removeSession('discardActive', dialog.session)}
                 >
-                  Discard without saving
+                  {progress.resumeCheckpoint ? 'Discard resumed work' : 'Discard without saving'}
                 </Button>
                 <Button variant="secondary" disabled={removalPending} onClick={() => resumeFromExit(close)}>
                   {reviewOnly ? 'Keep reviewing' : 'Resume practice'}
                 </Button>
               </>
             ) : dialog.type === 'assignment' ? (
-              <Button icon="play" disabled={readOnly} onClick={() => begin(dialog.assignment)}>
+              <Button icon="play" disabled={readOnly} onClick={() => begin(dialog.assignment, 'featured')}>
                 {isVideoReview(dialog.assignment) ? 'Review these videos' : 'Practice this assignment'}
               </Button>
             ) : dialog.type === 'existing' ? (
@@ -1297,7 +1328,13 @@ function TrainingExperienceView({
           {dialog.type === 'session' && (
             <>
               <div className="pb-history-practice-actions">
-                <Button icon="forward" disabled={readOnly || starting} onClick={() => begin(dialog.session.assignment)}>
+                {dialog.session.status === 'partial' && (
+                  <Button icon="forward" disabled={readOnly || starting} onClick={() => resumeSaved(dialog.session)}>
+                    Resume practice
+                  </Button>
+                )}
+                <Button variant={dialog.session.status === 'partial' ? 'text' : 'primary'}
+                  icon="play" disabled={readOnly || starting} onClick={() => begin(dialog.session.assignment, 'repeat')}>
                   Practice again
                 </Button>
                 <Button
@@ -1324,10 +1361,10 @@ function TrainingExperienceView({
             <div className="qt-exit-summary">
               <p>{dialog.session?.assignment.title}</p>
               <strong>
-                {view?.progress.done || 0}{' '}
+                {view?.progress.met || 0}{' '}
                 <span>
                   / {view?.progress.total || 0}{' '}
-                  {reviewOnly ? 'videos reviewed' : selfPaced ? 'drills practiced' : 'sets recorded'}
+                  {reviewOnly ? 'videos reviewed' : selfPaced ? 'drills practiced' : 'sets complete'}
                 </span>
               </strong>
               <p>
@@ -1335,7 +1372,7 @@ function TrainingExperienceView({
                   ? 'Only video review is saved; no athletic work.'
                   : view?.prescriptionMet
                     ? 'All planned work is complete.'
-                    : 'Saving keeps your work as a partial session.'}
+                    : 'Save now and resume from History.'}
               </p>
               {(view?.phase === 'working' &&
                 (drill?.mode === 'time' || (drill?.mode === 'practice' && !view?.practicePaused))) ||

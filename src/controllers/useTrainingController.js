@@ -112,9 +112,10 @@ export default function useTrainingController({ databaseName, suspended = false 
         if (!state.activeSession) return state
         const session = reduceSession(state.activeSession, input)
         if (session === state.activeSession) return state
-        return session.status === 'active'
-          ? { ...state, activeSession: session }
-          : { ...state, activeSession: null, sessions: [...state.sessions, session] }
+        if (session.status === 'active') return { ...state, activeSession: session }
+        const next = { ...state, activeSession: null, sessions: [...state.sessions, session] }
+        delete next.resumeCheckpoint
+        return next
       })
     },
     [change, clock]
@@ -160,32 +161,34 @@ export default function useTrainingController({ databaseName, suspended = false 
       )
       void load(false)
     } else {
+      // WebKit can start the reloaded document before releasing its predecessor's lock.
+      const acquire = async (retryReload) => {
+        if (disposed) return
+        await navigator.locks.request(
+          `${databaseName}-controller`,
+          { mode: 'exclusive', ifAvailable: true },
+          async (lock) => {
+            if (disposed) return
+            if (!lock && retryReload) {
+              await new Promise(resolve => window.setTimeout(resolve, 200))
+              return acquire(false)
+            }
+            if (!lock) {
+              setReadOnly(true)
+              setError('Another tab owns this practice. Close that tab, then reload here to resume.')
+              await load(false)
+              return
+            }
+            setReadOnly(false)
+            setError(null)
+            await load(true)
+            if (!disposed) await new Promise(resolve => { release = resolve })
+          }
+        )
+      }
       // Deferral lets React's development setup/cleanup probe cancel before acquiring a lock.
       Promise.resolve()
-        .then(() =>
-          disposed
-            ? undefined
-            : navigator.locks.request(
-                `${databaseName}-controller`,
-                { mode: 'exclusive', ifAvailable: true },
-                async (lock) => {
-                  if (disposed) return
-                  if (!lock) {
-                    setReadOnly(true)
-                    setError('Another tab owns this practice. Close that tab, then reload here to resume.')
-                    await load(false)
-                    return
-                  }
-                  setReadOnly(false)
-                  setError(null)
-                  await load(true)
-                  if (!disposed)
-                    await new Promise((resolve) => {
-                      release = resolve
-                    })
-                }
-              )
-        )
+        .then(() => acquire(performance.getEntriesByType?.('navigation')[0]?.type === 'reload'))
         .catch((failure) => {
           if (!disposed) {
             setReadOnly(true)
@@ -238,7 +241,7 @@ export default function useTrainingController({ databaseName, suspended = false 
     }
   }, [clock, command, ready, readOnly, suspended])
 
-  const start = (assignment, coachAssignmentId) =>
+  const start = (assignment, origin, coachAssignmentId) =>
     change((state) => {
       if (state.activeSession)
         throw new Error('A practice is already in progress. Resume or finish it before starting another.')
@@ -250,6 +253,7 @@ export default function useTrainingController({ databaseName, suspended = false 
             now: clock.now(),
             commandId: crypto.randomUUID()
           }),
+          origin,
           ...(coachAssignmentId ? { coachAssignmentId } : {})
         }
       }
@@ -286,18 +290,18 @@ export default function useTrainingController({ databaseName, suspended = false 
     queue.current = queue.current.catch(() => {}).then(() => (canWrite.current ? persist(current.current) : null))
     return queue.current
   }
-  const removeSession = (kind, id) => {
+  const updateSession = (kind, id) => {
     const operation = queue.current
       .catch(() => {})
       .then(async () => {
         if (!canWrite.current) return null
         if (saveFailure.current) {
-          setError('Save or export your pending changes before removing a session.')
+          setError('Save or export your pending changes before changing a session.')
           return null
         }
         setSaving(true)
         try {
-          const next = await repository[kind](id, current.current.revision)
+          const next = await repository[kind](id, current.current.revision, clock.now())
           publish(next)
           setError(null)
           return next
@@ -331,8 +335,9 @@ export default function useTrainingController({ databaseName, suspended = false 
     resume,
     retrySave,
     restore,
-    discardActive: (id) => removeSession('discardActive', id),
-    deleteSession: (id) => removeSession('deleteSession', id),
+    resumePartial: (id) => updateSession('resumePartial', id),
+    discardActive: (id) => updateSession('discardActive', id),
+    deleteSession: (id) => updateSession('deleteSession', id),
     exportData: () => exportProgress(current.current, { now: Date.now() })
   }
 }

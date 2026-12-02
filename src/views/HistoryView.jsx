@@ -12,13 +12,13 @@ import {
   isVideoReview,
   isSelfPacedPractice
 } from '../components/ui.jsx'
-import { isAssignedSession, newestSessions, sessionPracticeTime, sessionTimestamp } from '../domain/player-history.js'
+import { recordedReps, sessionOriginLabel, setResults, newestSessions, sessionPracticeTime, sessionTimestamp } from '../domain/player-history.js'
 
 export default function HistoryView({
-  assignments = [],
   sessions = [],
   onOpenSession,
   onResume,
+  onResumeSaved,
   onExport,
   onRestore,
   loading = false,
@@ -65,72 +65,72 @@ export default function HistoryView({
               const time = sessionPracticeTime(session)
               const review = isVideoReview(session.assignment)
               const timestamp = sessionTimestamp(session)
-              const recorded = session.rows?.filter((row) => row.status === 'done').length || 0
+              const { full, total } = setResults(session.rows)
+              const origin = sessionOriginLabel(session)
+              const reps = recordedReps(session.rows)
+              const work = [
+                reps != null && countLabel(reps, 'rep'),
+                time.measuredRows > 0 && `${formatClock(Math.floor(time.seconds))} timed work`
+              ].filter(Boolean).join(' · ')
+              const unit = review ? 'videos reviewed' : isSelfPacedPractice(session.assignment) ? 'drills practiced'
+                : session.rows?.some(row => ['practice', 'watch'].includes(row.mode)) ? 'steps complete' : 'sets complete'
+              const resumable = session.status === 'partial' && onResumeSaved
               return (
-                <button
-                  type="button"
-                  className="qt-history-row"
-                  key={session.id}
-                  onClick={() =>
-                    session.status === 'active' && onResume ? onResume(session) : onOpenSession?.(session)
-                  }
-                >
-                  <span
-                    className={`qt-history-symbol${session.status === 'completed' ? ' qt-history-symbol--complete' : ''}`}
+                <div key={session.id} className={resumable ? 'qt-history-entry has-resume' : 'qt-history-entry'}>
+                  <button
+                    type="button"
+                    className="qt-history-row"
+                    onClick={() =>
+                      session.status === 'active' && onResume ? onResume(session) : onOpenSession?.(session)
+                    }
                   >
-                    <Icon name={review ? 'video' : session.status === 'completed' ? 'check' : 'clock'} size={23} />
-                  </span>
-                  <span className="qt-history-copy">
-                    <span className="qt-history-meta">
-                      {session.dateLabel ||
-                        (Number.isFinite(timestamp)
-                          ? new Date(timestamp).toLocaleDateString(undefined, {
-                              month: 'short',
-                              day: 'numeric',
-                              year: 'numeric'
-                            })
-                          : 'Date not recorded')}
-                      {isAssignedSession(session, assignments) && <span className="qt-history-assigned">Assigned</span>}
+                    <span
+                      className={`qt-history-symbol${session.status === 'completed' ? ' qt-history-symbol--complete' : ''}`}
+                    >
+                      <Icon name={review ? 'video' : session.status === 'completed' ? 'check' : 'clock'} size={23} />
                     </span>
-                    <strong>{session.title || session.assignment?.title || 'Practice session'}</strong>
-                    <span className="qt-history-bottom">
-                      <Badge
-                        tone={
-                          session.status === 'completed'
-                            ? 'complete'
+                    <span className="qt-history-copy">
+                      <span className="qt-history-meta">
+                        {session.dateLabel ||
+                          (Number.isFinite(timestamp)
+                            ? new Date(timestamp).toLocaleDateString(undefined, {
+                                month: 'short',
+                                day: 'numeric',
+                                year: 'numeric'
+                              })
+                            : 'Date not recorded')}
+                        {origin && <span className="qt-history-assigned">{origin}</span>}
+                      </span>
+                      <strong>{session.title || session.assignment?.title || 'Practice session'}</strong>
+                      <span className="qt-history-bottom">
+                        <Badge
+                          tone={
+                            session.status === 'completed'
+                              ? 'complete'
+                              : session.status === 'active'
+                                ? 'active'
+                                : 'neutral'
+                          }
+                        >
+                          {session.status === 'completed'
+                            ? review
+                              ? 'Reviewed'
+                              : 'Complete'
                             : session.status === 'active'
-                              ? 'active'
-                              : 'neutral'
-                        }
-                      >
-                        {session.status === 'completed'
-                          ? review
-                            ? 'Reviewed'
-                            : 'Complete'
-                          : session.status === 'active'
-                            ? 'Resume'
-                            : review
-                              ? 'Partly reviewed'
-                              : 'Partial'}
-                      </Badge>
-                      <span>
-                        {review
-                          ? `${countLabel(recorded, 'video')} reviewed`
-                          : isSelfPacedPractice(session.assignment)
-                            ? `${countLabel(recorded, 'drill')} practiced`
-                            : `${countLabel(recorded, 'set')} recorded`}
+                              ? 'Resume'
+                              : review
+                                ? 'Partly reviewed'
+                                : 'Partial'}
+                        </Badge>
+                        <span>{work || `${full}/${total} ${unit}`}</span>
                       </span>
+                      {!work && time.unmeasuredRows > 0 && <span className="qt-history-duration">Practice time not tracked</span>}
                     </span>
-                    {!review && (time.measuredRows > 0 || time.unmeasuredRows > 0) && (
-                      <span className="qt-history-duration">
-                        {time.measuredRows
-                          ? `${formatClock(Math.floor(time.seconds))} timed practice${time.unmeasuredRows ? ' · some work untimed' : ''}`
-                          : 'Practice time not tracked'}
-                      </span>
-                    )}
-                  </span>
-                  <Icon name="arrow" size={18} />
-                </button>
+                    <Icon name="arrow" size={18} />
+                  </button>
+                  {resumable && <button type="button" className="qt-history-resume" aria-label={`Resume ${session.assignment.title}`}
+                    onClick={() => onResumeSaved(session)}>Resume <Icon name="forward" size={15} /></button>}
+                </div>
               )
             })
           ) : (

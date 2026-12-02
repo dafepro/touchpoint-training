@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isAssignedSession, localDay, newestSessions, playerHistory, sessionPracticeTime } from './player-history.js'
+import { sessionOriginLabel, localDay, newestSessions, playerHistory, sessionPracticeTime } from './player-history.js'
 const now = new Date(2026, 9, 30, 12).getTime()
 const row = values => ({ drillId: 'control', mode: 'practice', status: 'done', ...values })
 const session = values => ({ id: 'session', status: 'completed', startedAt: now - 3600000, endedAt: now, rows: [], assignment: { drills: [{ id: 'control', metadata: { version: 1, registryVersion: 1, tags: ['futbol:control', 'futbol:ball-control', 'futbol:weak-foot'] } }] }, ...values })
@@ -22,6 +22,10 @@ describe('player history evidence', () => {
     expect(stats.skills).toEqual([{ tag: 'futbol:ball-control', label: 'ball control', count: 1 }, { tag: 'futbol:weak-foot', label: 'weak foot', count: 1 }])
     expect(stats.recentDays.at(-1).seconds).toBe(60)
   })
+  it('retains skill exposure for a set saved mid-count', () => {
+    const stats = playerHistory([session({ rows: [row({ mode: 'reps', status: 'stopped', actual: 3 })] })], now)
+    expect(stats.completedDrills).toBe(1)
+  })
   it('does not count recorded zero work as skill exposure', () => {
     const stats = playerHistory([session({ rows: [row({ practiceSeconds: 0 }), row({ mode: 'time', actual: 0 }), row({ mode: 'reps', actual: 0 })] })], now)
     expect(stats.completedDrills).toBe(0)
@@ -42,11 +46,12 @@ describe('player history evidence', () => {
     expect(stats.recentDays).toHaveLength(7)
     expect(localDay(null)).toBeNull()
   })
-  it('matches exact assignment identities and sorts active history first without mutating', () => {
-    const assignments = [{ id: 'same', revision: '2' }]
-    expect(isAssignedSession({ assignmentId: 'same', assignmentRevision: '1' }, assignments)).toBe(false)
-    expect(isAssignedSession({ assignmentId: 'same', assignmentRevision: '2' }, assignments)).toBe(true)
-    expect(isAssignedSession({}, [{}])).toBe(false)
+  it('shows the recorded start path and sorts active history first without mutating', () => {
+    const match = { assignmentId: 'same', assignmentRevision: '2' }
+    expect(sessionOriginLabel(match)).toBeUndefined()
+    expect(sessionOriginLabel({ ...match, origin: 'featured' })).toBe('Featured')
+    expect(sessionOriginLabel({ ...match, coachAssignmentId: 'coach-1' })).toBe('Assigned')
+    expect(sessionOriginLabel({ ...match, origin: 'personal' })).toBe('Self-made')
     const records = [session({ id: 'old', endedAt: 10 }), session({ id: 'new', endedAt: 30 }), session({ id: 'active', status: 'active', startedAt: 1, endedAt: null })]
     expect(newestSessions(records).map(item => item.id)).toEqual(['active', 'new', 'old'])
     expect(records[0].id).toBe('old')

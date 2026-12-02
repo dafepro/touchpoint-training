@@ -1,4 +1,4 @@
-import { validateSession } from '../domain/session.js'
+import { resumeSavedSession, validateSession } from '../domain/session.js'
 
 export const DATABASE_NAME = 'quicktrack-training'
 const FORMAT = 'quicktrack-training-progress'
@@ -17,6 +17,12 @@ export function validateProgress(state) {
   if (state.activeSession !== null) {
     validateSession(state.activeSession)
     if (state.activeSession.status !== 'active' || ids.has(state.activeSession.id)) throw new Error('Active session conflicts with history')
+  }
+  if (state.resumeCheckpoint != null) {
+    const saved = validateSession(state.resumeCheckpoint)
+    if (saved.status !== 'partial' || saved.id !== state.activeSession?.id || saved.startedAt !== state.activeSession.startedAt ||
+        JSON.stringify(saved.assignment) !== JSON.stringify(state.activeSession.assignment))
+      throw new Error('Resume checkpoint does not match the active practice')
   }
   return copy(state)
 }
@@ -45,7 +51,10 @@ export function mergeProgress(existing, imported) {
   if (source.activeSession) {
     if (result.sessions.some(item => item.id === source.activeSession.id)) throw new Error('Imported active session conflicts with saved history')
     if (result.activeSession && !same(result.activeSession, source.activeSession)) throw new Error('Import contains a different active session; export current work first')
+    if (result.activeSession && !same(result.resumeCheckpoint, source.resumeCheckpoint))
+      throw new Error('Imported practice has a different resume checkpoint')
     result.activeSession = copy(source.activeSession)
+    if (source.resumeCheckpoint) result.resumeCheckpoint = copy(source.resumeCheckpoint)
   }
   return validateProgress(result)
 }
@@ -71,10 +80,9 @@ export function createTrainingRepository({ indexedDB = globalThis.indexedDB, nam
     queue = next.catch(() => {})
     return next
   }
-  // Intent-specific removal is atomic and derives the successor from persisted
-  // state. Ordinary saves still cannot silently discard work or rewrite history.
-  const remove = (kind, id, expectedRevision) => serialize(async () => {
-    if (typeof id !== 'string' || !id) throw new Error('Choose the exact session to remove')
+  // Moving a session between History and active work is one revision-checked transaction.
+  const updateSession = (kind, id, expectedRevision, now) => serialize(async () => {
+    if (typeof id !== 'string' || !id) throw new Error('Choose a session')
     const handle = await db()
     return new Promise((resolve, reject) => {
       const tx = handle.transaction('progress', 'readwrite')
@@ -84,9 +92,19 @@ export function createTrainingRepository({ indexedDB = globalThis.indexedDB, nam
         try {
           const previous = validateProgress(get.result ?? emptyProgress())
           if (previous.revision !== expectedRevision) throw new ProgressConflictError()
-          if (kind === 'active') {
+          if (kind === 'resume') {
+            if (previous.activeSession) throw new Error('Finish the open practice before resuming another.')
+            const saved = previous.sessions.find(session => session.id === id)
+            if (!saved) throw new Error('This session is no longer in history.')
+            result = { ...previous, activeSession: resumeSavedSession(saved, now), resumeCheckpoint: saved,
+              sessions: previous.sessions.filter(session => session.id !== id) }
+          } else if (kind === 'active') {
             if (previous.activeSession?.id !== id) throw new Error('This practice is no longer active. Reload before discarding.')
             result = { ...previous, activeSession: null }
+            if (previous.resumeCheckpoint) {
+              result.sessions = [...previous.sessions, previous.resumeCheckpoint]
+              delete result.resumeCheckpoint
+            }
           } else {
             if (!previous.sessions.some(session => session.id === id)) throw new Error('This saved session is no longer in history.')
             result = { ...previous, sessions: previous.sessions.filter(session => session.id !== id) }
@@ -96,12 +114,13 @@ export function createTrainingRepository({ indexedDB = globalThis.indexedDB, nam
         } catch (error) { failure = error; tx.abort() }
       }
       tx.oncomplete = () => resolve(copy(result))
-      tx.onabort = tx.onerror = () => reject(failure || tx.error || new Error('The session could not be removed'))
+      tx.onabort = tx.onerror = () => reject(failure || tx.error || new Error('The session could not be updated'))
     })
   })
   return {
-    discardActive: (id, expectedRevision) => remove('active', id, expectedRevision),
-    deleteSession: (id, expectedRevision) => remove('saved', id, expectedRevision),
+    resumePartial: (id, expectedRevision, now) => updateSession('resume', id, expectedRevision, now),
+    discardActive: (id, expectedRevision) => updateSession('active', id, expectedRevision),
+    deleteSession: (id, expectedRevision) => updateSession('saved', id, expectedRevision),
     load: () => serialize(async () => {
       const handle = await db()
       return new Promise((resolve, reject) => {
@@ -127,6 +146,9 @@ export function createTrainingRepository({ indexedDB = globalThis.indexedDB, nam
             if (previous.revision !== expectedRevision) throw new ProgressConflictError()
             if (previous.activeSession) {
               const successor = checked.activeSession?.id === previous.activeSession.id ? checked.activeSession : checked.sessions.find(item => item.id === previous.activeSession.id)
+              if (checked.activeSession?.id === previous.activeSession.id &&
+                  JSON.stringify(previous.resumeCheckpoint) !== JSON.stringify(checked.resumeCheckpoint))
+                throw new Error('The resume checkpoint is immutable')
               if (!successor) throw new Error('Active session cannot be replaced without finishing it')
               if (JSON.stringify(previous.activeSession.assignment) !== JSON.stringify(successor.assignment)) throw new Error('Active assignment snapshot is immutable')
             }

@@ -76,7 +76,7 @@ function SkillExposure({ stats }) {
   </section>
 }
 
-export default function MeView({ sessions = [], assignments = [], onOpenSession, onResume, onExport, onRestore, loading = false, databaseName = 'quicktrack-training', now = Date.now() }) {
+export default function MeView({ sessions = [], onOpenSession, onResume, onResumeSaved, onExport, onRestore, loading = false, databaseName = 'quicktrack-training', now = Date.now() }) {
   const [selectedDay, setSelectedDay] = useState(null)
   const [calendarOpen, setCalendarOpen] = useState(false)
   const chooseDay = day => { setSelectedDay(day); requestAnimationFrame(() => document.getElementById('player-history')?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' })) }
@@ -85,7 +85,7 @@ export default function MeView({ sessions = [], assignments = [], onOpenSession,
   const visible = selectedDay ? sessions.filter(session => session.status !== 'active' && localDay(sessionTimestamp(session)) === selectedDay) : sessions
   return <div className="qt-view qt-me"><PlayerProfile key={databaseName} databaseName={databaseName} />
     {loading ? <LoadingState label="Loading your practice history" /> : <><PracticeTime days={stats.recentDays} onCalendar={() => setCalendarOpen(value => !value)} calendarOpen={calendarOpen} selectedDay={selectedDay} onSelectDay={chooseDay}/><Reveal open={calendarOpen} id="full-calendar"><ActivityCalendar stats={stats} selectedDay={selectedDay} onSelectDay={chooseDay} /></Reveal>{stats.skills.length > 0 && <SkillExposure stats={stats} />}</>}
-    <HistoryView embedded assignments={assignments} sessions={visible} loading={loading} onOpenSession={onOpenSession} onResume={onResume} selectedDay={selectedDay} onClearDay={() => setSelectedDay(null)} />
+    <HistoryView embedded onResumeSaved={onResumeSaved} sessions={visible} loading={loading} onOpenSession={onOpenSession} onResume={onResume} selectedDay={selectedDay} onClearDay={() => setSelectedDay(null)} />
     <HistoryStorage onExport={onExport} onRestore={onRestore} />
   </div>
 }

@@ -148,3 +148,43 @@ describe('explicit session removal', () => {
     expect(await a.load()).toEqual(newer)
   })
 })
+
+describe('continuing a saved session', () => {
+  it('resumes an early final set at its actual count and restores the prior receipt on discard, even after restoring a backup', async () => {
+    const assignment = structuredClone(selectCurrentAssignment(syntheticCatalog))
+    assignment.drills = [{ ...assignment.drills.find(drill => drill.mode === 'reps'), sets: 1, side: 'both', reps: 10 }]
+    let session = createSession(assignment, { id: 'early', now: 0 })
+    const send = (type, id, actual) => {
+      session = reduceSession(session, { type, actual, id, sessionId: session.id, rowId: session.currentRowId, now: 100 })
+    }
+    send('START', 'start')
+    send('DONE', 'record', 4)
+    send('FINISH', 'finish')
+    expect(session.currentRowId).toBe(null)
+    const repo = repository()
+    const saved = await repo.save({ ...emptyProgress(), sessions: [session] })
+    const reopened = await repo.resumePartial(session.id, saved.revision, 2000)
+    expect(reopened.activeSession).toMatchObject({ id: session.id, phase: 'working', rows: [{ actual: 4 }] })
+    expect(reopened.sessions).toHaveLength(0)
+    await expect(repo.resumePartial(session.id, saved.revision, 2001)).rejects.toThrow(ProgressConflictError)
+    await expect(repo.resumePartial(session.id, reopened.revision, 2001)).rejects.toThrow('Finish the open practice')
+    const other = repository()
+    const imported = await other.save(mergeProgress(emptyProgress(), parseProgressExport(exportProgress(reopened))))
+    const restored = await other.discardActive(session.id, imported.revision)
+    expect(restored.sessions).toEqual([session])
+    expect(restored.activeSession).toBeNull()
+    expect(restored.resumeCheckpoint).toBeUndefined()
+  })
+
+  it('continues a stopped timer without crediting time spent away', async () => {
+    const assignment = structuredClone(selectCurrentAssignment(syntheticCatalog))
+    assignment.drills = [assignment.drills.find(drill => drill.mode === 'time')]
+    let session = createSession(assignment, { id: 'timer', now: 0 })
+    session = reduceSession(session, { type: 'START', id: 'start', now: 0, sessionId: session.id, rowId: session.currentRowId })
+    session = reduceSession(session, { type: 'FINISH', id: 'finish', now: 2000, sessionId: session.id })
+    const repo = repository()
+    const saved = await repo.save({ ...emptyProgress(), sessions: [session] })
+    const next = await repo.resumePartial(session.id, saved.revision, 999999)
+    expect(next.activeSession.timer).toMatchObject({ elapsedBefore: 2, startedAt: 999999 })
+  })
+})

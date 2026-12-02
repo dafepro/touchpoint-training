@@ -1,3 +1,4 @@
+import { sessionOrigins } from './session.js'
 import { canonicalSkillTags } from './metadata.js'
 
 // Calendar dates are local dates, matching the day the player sees on this device.
@@ -17,9 +18,20 @@ export function newestSessions(sessions = []) {
   return [...sessions].sort((a, b) => Number(b.status === 'active') - Number(a.status === 'active') || (sessionTimestamp(b) || 0) - (sessionTimestamp(a) || 0))
 }
 
-export function isAssignedSession(session, assignments = []) {
-  return typeof session.assignmentId === 'string' && typeof session.assignmentRevision === 'string' &&
-    assignments.some(assignment => assignment.id === session.assignmentId && assignment.revision === session.assignmentRevision)
+export function sessionOriginLabel(session) {
+  return session.coachAssignmentId ? sessionOrigins.assigned : sessionOrigins[session.origin]
+}
+
+export function setResults(rows = []) {
+  const full = rows.filter(row => row.prescriptionMet).length
+  const partial = rows.filter(row => !row.prescriptionMet && (row.status === 'done' ||
+    (row.status === 'stopped' && (row.actual != null || row.practiceSeconds != null)))).length
+  return { full, partial, total: rows.length }
+}
+
+export function recordedReps(rows = []) {
+  const counts = rows.filter(row => row.mode === 'reps' && ['done', 'stopped'].includes(row.status) && Number.isFinite(row.actual))
+  return counts.length ? counts.reduce((total, row) => total + row.actual, 0) : null
 }
 
 export function sessionPracticeTime(session) {
@@ -57,7 +69,14 @@ export function playerHistory(sessions = [], now = Date.now()) {
     day.measuredRows += time.measuredRows
     day.unmeasuredRows += time.unmeasuredRows
     // A drill performed on both feet or across several sets is one exposure per session.
-    const drills = new Set((session.rows || []).filter(row => row.status === 'done' && (row.mode === 'practice' ? row.practiceSeconds == null || row.practiceSeconds > 0 : ['time', 'reps'].includes(row.mode) && row.actual > 0)).map(row => row.drillId))
+    const drills = new Set()
+    for (const row of session.rows || []) {
+      if (!['done', 'stopped'].includes(row.status) || row.mode === 'watch') continue
+      const practiced = row.mode === 'practice'
+        ? row.practiceSeconds > 0 || (row.status === 'done' && row.practiceSeconds == null)
+        : row.actual > 0
+      if (practiced) drills.add(row.drillId)
+    }
     for (const id of drills) {
       completedDrills++
       const drill = session.assignment?.drills?.find(item => item.id === id)

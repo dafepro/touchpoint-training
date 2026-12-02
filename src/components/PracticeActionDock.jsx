@@ -176,7 +176,7 @@ export default function PracticeActionDock({
       ? `Drill ${drillIndex + 1} / ${drillCount}`
       : `${working ? 'WORK' : paused ? 'PAUSED' : 'READY'} · SET ${row?.setNumber || currentSetIndex + 1} / ${drill?.sets || 1}`
   const changeCount = (delta) =>
-    onActualChange?.(String(Math.min(review ? 86400 : 10000, Math.max(0, Number(actualValue || 0) + delta))))
+    onActualChange?.(String(Math.min(review ? 86400 : 10000, Math.max(0, Number(actualValue || 0) + delta))), delta)
   const panel = (
     <section
       ref={panelRef}

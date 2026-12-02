@@ -15,7 +15,7 @@ describe('recorded session recap', () => {
     ])} />)
     expect(html).toContain('1:12')
     expect(html).toContain('>16</strong>')
-    expect(html).toContain('Some work was untimed.')
+    expect(html).toContain('Timed work')
     expect(html).not.toContain('999')
   })
   it('does not turn missing historical time into zero, and preserves measured zero', () => {
@@ -24,9 +24,10 @@ describe('recorded session recap', () => {
     expect(renderToStaticMarkup(<RecordedWork session={record([{ mode: 'watch', status: 'done' }])} />)).toBe('')
   })
   it('shows partial drill progress without promoting stopped sets to completed sets', () => {
-    const html = renderToStaticMarkup(<SessionRecap session={record([{ drillId: 'drill', mode: 'reps', status: 'done', actual: 5 }, { drillId: 'drill', mode: 'reps', status: 'stopped', actual: 2 }])} completed={1} total={2} label="set recorded" />)
+    const html = renderToStaticMarkup(<SessionRecap session={record([{ drillId: 'drill', mode: 'reps', status: 'done', prescriptionMet: true, actual: 5 }, { drillId: 'drill', mode: 'reps', status: 'stopped', actual: 2 }])} completed={1} total={2} label="set recorded" />)
     expect(html).toContain('stroke-dasharray="50 100"')
     expect(html).toContain('scaleX(0.5)')
+    expect(html).toContain('1 partial')
     expect(html).toContain('>7</strong>')
   })
 })

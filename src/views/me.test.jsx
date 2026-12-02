@@ -6,7 +6,7 @@ import TrainingShell from '../components/TrainingShell.jsx'
 
 const now = new Date(2026, 9, 30, 12).getTime()
 const assignment = { id: 'assigned', revision: '1', title: 'First touch practice', drills: [{ id: 'touch', title: 'Receive and turn', mode: 'practice', metadata: { version: 1, registryVersion: 1, tags: ['futbol:first-touch'] } }] }
-const record = { id: 'saved', assignmentId: assignment.id, assignmentRevision: '1', assignment, status: 'completed', startedAt: now - 10000, endedAt: now, rows: [{ id: 'row', drillId: 'touch', mode: 'practice', status: 'done', prescriptionMet: true }] }
+const record = { coachAssignmentId: 'coach-1', id: 'saved', assignmentId: assignment.id, assignmentRevision: '1', assignment, status: 'completed', startedAt: now - 10000, endedAt: now, rows: [{ id: 'row', drillId: 'touch', mode: 'practice', status: 'done', prescriptionMet: true }] }
 
 describe('Me presentation', () => {
   it('keeps empty history honest and exposes editable profile and both backup actions', () => {

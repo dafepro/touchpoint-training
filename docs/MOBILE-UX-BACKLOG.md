@@ -9,7 +9,7 @@ Two independent mobile walkthroughs on December 1, 2026 followed a featured prac
 | 3 | Implemented on branch · ready for review | Put the movement cue, dosage, essential setup and compact demo above the fold. Collapse repeated notes and settings. | At 390 × 844 the first cue and work controls are visible together. Opening the demo leaves the underlying layout stationary. |
 | 4 | Implemented on branch · ready for review | Give a realistic total practice duration and start prescribed warm-ups in their own phase. | A player can tell how much time to allow. They can skip a warm-up, and practices without one start the first drill directly. |
 | 5 | Implemented on branch · ready for review | Lead home with Resume, an assignment or a playable suggestion. Keep My playbook and Create practice close by. | Signed-out newcomers can start immediately. Only an established connection failure prompts reconnection. |
-| 6 | Open | Make History show the actual session origin and recorded work. | Featured, assigned and self-made runs remain distinguishable. Partial runs show real counts or measured time and offer Resume. The recap distinguishes full and partial sets. Mixed rep and timed sessions label measured seconds as timed work. |
+| 6 | Implemented on branch · ready for review | Make History show the actual session origin and recorded work. | Featured, assigned and self-made runs remain distinguishable. Partial runs show real counts or measured time and offer Resume. The recap distinguishes full and partial sets. Mixed rep and timed sessions label measured seconds as timed work. |
 | 7 | Open | Label practice creation and make all drill filters discoverable. Keep search, With video, add buttons and the running count. | A player can find Agility and With video, add a drill and preview the resulting practice on a narrow phone. |
 | 8 | Open | Put the coach request's current action first. | Review practice leads during review, progress leads during publishing, and Text practice or Copy link leads when ready. Technical details and alert preferences are secondary. |
 | 9 | Open | Surface the prescribed cooldown between the final set and the saved recap. | Agility foundations offers its easy two-minute finish, with a skip action. Practices without a prescribed cooldown can finish immediately. |
@@ -33,6 +33,10 @@ Agility foundations shows the coach’s 20–25 minute estimate and the four-min
 ## Item 5 verification
 
 Home leads with an active session, a coach assignment, or the featured practice. A phone walkthrough started Agility foundations while signed out, resumed its warm-up after another assignment arrived, and started Soft Touch to Speed as an assigned player in a fresh context. My playbook moves focus into the collection. Create practice opens the builder. Tests cover a first request failing, an expired previously connected login, and retrying after a network error. Only a successful authenticated lookup sets the tab’s connection marker. No player identity or assignments are stored in that marker.
+
+## Item 6 verification
+
+History records the start path and shows actual reps and timed work. Older records carry an Assigned label only when they have a coach assignment ID. A 390-pixel phone walkthrough of Agility foundations showed five of eleven sets complete, six partial, 105 reps and 1:36 of timed work. Mobile Chromium and WebKit cover continuing from two reps to three after reload and keeping one history entry. At 320 pixels the player can open a drill breakdown from Me and resume the same session. Repeated mobile checks cover saving mid-set, reloading directly after a rep tap, and discarding a resumed attempt to restore the original count. Storage checks cover stale writes, backup restore and restarting a timer from its saved elapsed time.
 
 ## Follow-up phone walkthrough
 

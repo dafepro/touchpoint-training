@@ -179,14 +179,13 @@ describe('training presentation boundaries', () => {
   it('does not describe a partial save as practice complete', () => {
     const html = renderToStaticMarkup(<PracticeView saved complete={false} completedCount={1} totalCount={4} />)
     expect(html).toContain('Session saved')
-    expect(html).toContain('sets left unfinished')
+    expect(html).toContain('Resume this session from History.')
     expect(html).not.toContain('Practice complete')
   })
 
-  it('uses one session history and labels only an exact assigned edition', () => {
+  it('labels sessions explicitly linked to a coach assignment', () => {
     const html = renderToStaticMarkup(
       <HistoryView
-        assignments={[{ id: 'same', revision: '2', title: 'Assigned plan', drills: [] }]}
         sessions={[
           {
             id: 'old',
@@ -201,6 +200,7 @@ describe('training presentation boundaries', () => {
             id: 'new',
             assignmentId: 'same',
             assignmentRevision: '2',
+            coachAssignmentId: 'coach-assignment',
             title: 'New edition',
             status: 'completed',
             rows: [],

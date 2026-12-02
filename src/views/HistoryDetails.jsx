@@ -1,4 +1,5 @@
 import { useId, useState } from 'react'
+import { setResults, sessionOriginLabel } from '../domain/player-history.js'
 import Reveal from '../components/Reveal.jsx'
 import Icon from '../components/Icon.jsx'
 import { RecordedWork } from '../components/SessionRecap.jsx'
@@ -50,6 +51,7 @@ export function SessionDetail({ session, onDelete }) {
               ? 'In progress'
               : 'Partial'}
         </Badge>
+        {sessionOriginLabel(session) && <span>{sessionOriginLabel(session)}</span>}
         {onDelete && session.status !== 'active' && (
           <Button variant="text" className="qt-delete-shortcut" onClick={() => onDelete(session)}>
             Delete session
@@ -60,7 +62,7 @@ export function SessionDetail({ session, onDelete }) {
       <ol className="qt-session-drills">
         {session.assignment.drills.map((drill) => {
           const rows = session.rows.filter((row) => row.drillId === drill.id)
-          const done = rows.filter((row) => row.status === 'done').length
+          const { full: done, partial } = setResults(rows)
           return (
             <li key={drill.id}>
               <button
@@ -84,7 +86,7 @@ export function SessionDetail({ session, onDelete }) {
                         ? done
                           ? 'Reviewed'
                           : 'Not reviewed'
-                        : `${done}/${rows.length} sets recorded`}
+                        : `${done}/${rows.length} sets complete${partial ? ` · ${partial} partial` : ''}`}
                   </small>
                 </span>
                 <Icon name="arrow" size={14} />
