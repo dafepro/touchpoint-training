@@ -389,10 +389,9 @@ describe('Playbook connected React flows with durable local storage', () => {
     const row = screen.getByText('My close touches', { exact: true }).closest('article')
     await user.click(within(row).getByRole('button', { name: 'Start', exact: true }))
     await waitFor(async () => expect((await state()).activeSession?.phase).toBe('working'))
-    await fill(screen.getByRole('spinbutton', { name: 'Repetitions completed', exact: true }), '4')
+    await fill(screen.getByRole('spinbutton', { name: 'Reps to record', exact: true }), '4')
     elapsed += 1000
-    await user.click(button('Log 4 reps'))
-    await user.click(button('Record 4 reps'))
+    await user.click(button('Done'))
     await screen.findByRole('heading', { name: 'Session saved', exact: true })
     const recorded = (await state()).sessions[0]
     expect(recorded.rows[0].actual).toBe(4)
@@ -511,8 +510,10 @@ describe('Playbook connected React flows with durable local storage', () => {
     const barrier = saveBarrier()
     await load(plan)
     await user.click(button('Start practice'))
-    const log = await screen.findByRole('button', { name: 'Log 15 reps' })
-    await act(async () => { fireEvent.click(log); fireEvent.click(log) })
+    const done = await screen.findByRole('button', { name: 'Done', exact: true })
+    expect(screen.getByRole('spinbutton', { name: 'Reps to record' }).value).toBe('15')
+    expect((await state()).activeSession.rows[0].actual).toBeNull()
+    await act(async () => { fireEvent.click(done); fireEvent.click(done) })
     await waitFor(async () => expect((await state()).activeSession?.rows.map(row => row.actual)).toEqual([15, null]))
     await waitFor(() => expect(button('Start set 2').disabled).toBe(false))
     barrier.arm()
@@ -524,11 +525,55 @@ describe('Playbook connected React flows with durable local storage', () => {
     } finally {
       barrier.release()
     }
-    await user.click(await screen.findByRole('button', { name: 'Add one repetition', exact: true }))
-    await waitFor(() => expect(button('Log 1 rep').disabled).toBe(false))
-    await user.click(button('Log 1 rep'))
-    await user.click(button('Record 1 rep'))
-    await waitFor(async () => expect((await state()).sessions[0]?.rows.map(row => row.actual)).toEqual([15, 1]))
+    const subtract = await screen.findByRole('button', { name: 'Subtract one repetition', exact: true })
+    await user.click(subtract)
+    await user.click(button('Done'))
+    await waitFor(async () => expect((await state()).sessions[0]?.rows.map(row => row.actual)).toEqual([15, 14]))
+  })
+
+  it('records the latest queued rep adjustments when Done is tapped before storage replies', async () => {
+    const plan = structuredClone(catalog)
+    Object.assign(plan.assignments[0].drills[0], { mode: 'reps', reps: 15, restSec: 0 })
+    const barrier = saveBarrier()
+    await load(plan)
+    await user.click(button('Start practice'))
+    const subtract = await screen.findByRole('button', { name: 'Subtract one repetition', exact: true })
+    barrier.arm()
+    try {
+      await user.click(subtract)
+      await barrier.started
+      await user.click(subtract)
+      await user.click(button('Done'))
+      const pending = await state()
+      expect(pending.activeSession.rows[0].actual).toBeNull()
+      expect(pending.sessions).toHaveLength(0)
+    } finally {
+      barrier.release()
+    }
+    await waitFor(async () => expect((await state()).sessions[0]?.rows[0]).toMatchObject({
+      actual: 13, target: 15, status: 'done', prescriptionMet: false
+    }))
+  })
+
+  it('keeps an explicitly edited zero after reopening the set and records it with Done', async () => {
+    const plan = structuredClone(catalog)
+    Object.assign(plan.assignments[0].drills[0], { mode: 'reps', reps: 15, restSec: 0 })
+    const mounted = await load(plan)
+    await user.click(button('Start practice'))
+    const count = await screen.findByRole('spinbutton', { name: 'Reps to record' })
+    await user.clear(count)
+    expect(button('Done').disabled).toBe(true)
+    await user.type(count, '0')
+    await waitFor(async () => expect((await state()).activeSession.rows[0].actual).toBe(0))
+    mounted.unmount()
+    render(<App content={plan} />)
+    const reopened = await screen.findByRole('spinbutton', { name: 'Reps to record' })
+    expect(reopened.value).toBe('0')
+    expect(button('Subtract one repetition').disabled).toBe(true)
+    await user.click(button('Done'))
+    await waitFor(async () => expect((await state()).sessions[0]?.rows[0]).toMatchObject({
+      actual: 0, target: 15, status: 'done', prescriptionMet: false
+    }))
   })
 
   it('previews the parent note without recording and shares that exact snapshot', async () => {

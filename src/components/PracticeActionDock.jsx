@@ -34,7 +34,6 @@ export default function PracticeActionDock({
   onAdjustRest,
   onStop,
   onRecordStopped,
-  onRecordTarget,
   onUndo,
   onQuit,
   restPaused,
@@ -104,11 +103,9 @@ export default function PracticeActionDock({
   const finishesPractice = finalRow ?? (lastDrill && lastSet)
   const workForwardLabel = free || lastSet ? (cooldownFollows ? 'Finish drill' : finishesPractice ? 'Finish practice' : 'Next drill') : 'Finish set'
   const recordPausedTime = ready && paused && drill?.mode === 'time'
-  const partialReps = recordingReps && Number(actualValue) < drill.reps
   const partialTime = drill?.mode === 'time' && (
     (working && remainingSeconds > 0) || (recordPausedTime && row.actual < drill.durationSec)
   )
-  const early = partialReps || partialTime
   const normalForwardLabel = complete
     ? 'Finish practice'
     : rest
@@ -118,17 +115,12 @@ export default function PracticeActionDock({
         : watch
           ? 'Mark reviewed'
           : workForwardLabel
-  const canLogTarget = recordingReps && String(actualValue) === '0' && !!onRecordTarget
-  let nextLabel = early ? 'End set early' : normalForwardLabel
-  if (canLogTarget || (partialReps && Number(actualValue) > 0)) {
-    const reps = canLogTarget ? drill.reps : Number(actualValue)
-    nextLabel = `Log ${reps} ${reps === 1 ? 'rep' : 'reps'}`
-  }
+  const nextLabel = recordingReps ? 'Done' : partialTime ? 'End set early' : normalForwardLabel
   const forwardAction = recordPausedTime ? onRecordStopped : onPrimary
   const nextEnabled = (!canStart || recordPausedTime) && !!forwardAction && !disabled
   const requestForward = async () => {
-    if (!early) return forwardAction()
-    if (partialTime && working) {
+    if (!partialTime) return forwardAction()
+    if (working) {
       // Freeze actual work before asking. Time spent reading the sheet is rest.
       const result = await onStop?.()
       const session = result?.activeSession
@@ -136,14 +128,12 @@ export default function PracticeActionDock({
     }
     setConfirmRow(row.id)
   }
-  const canConfirm = confirmRow !== null && confirmRow === row?.id && (partialReps || recordPausedTime)
+  const canConfirm = confirmRow !== null && confirmRow === row?.id && recordPausedTime
   useEffect(() => {
     setConfirmRow(null)
   }, [row?.id])
-  const amount = recordPausedTime ? formatClock(Math.floor(row.actual || 0)) : Number(actualValue || 0)
-  const recordedAmount = recordPausedTime ? amount : `${amount} ${amount === 1 ? 'rep' : 'reps'}`
+  const stoppedTime = recordPausedTime ? formatClock(Math.floor(row.actual || 0)) : null
   const clockProgress = totalSeconds > 0 && (rest || working) ? remainingSeconds / totalSeconds : 0
-  const progress = recordingReps ? Number(actualValue) / drill.reps : clockProgress
   const seconds = rest
     ? Math.ceil(remainingSeconds)
     : free
@@ -168,7 +158,7 @@ export default function PracticeActionDock({
                 : 'Time practiced'
               : 'Elapsed · ready'
             : counting
-              ? 'Repetitions completed'
+              ? 'Reps to record'
               : paused
                 ? 'Time left · paused'
                 : 'Time left'
@@ -191,7 +181,6 @@ export default function PracticeActionDock({
       data-athletic={(!watch && !rest && !complete) || undefined}
       data-phase={phase}
       data-reps={recordingReps || undefined}
-      data-target-met={(recordingReps && Number(actualValue) >= drill.reps) || undefined}
       aria-label="Practice controls"
     >
       {fieldMode && (
@@ -244,21 +233,20 @@ export default function PracticeActionDock({
                   min="0"
                   max={review ? 86400 : 10000}
                   inputMode="numeric"
-                  aria-label={review ? 'Seconds actually completed' : 'Repetitions completed'}
+                  aria-label={review ? 'Seconds actually completed' : 'Reps to record'}
                   value={actualValue ?? ''}
                   onChange={(event) => onActualChange?.(event.target.value)}
                   readOnly={!onActualChange}
                 />
-                <span>{review ? 'seconds' : `of ${drill.reps} reps`}</span>
+                <span>{review ? 'seconds' : `Target ${drill.reps}`}</span>
               </label>
               <button
                 type="button"
-                className={review ? undefined : 'qt-add-rep'}
                 onClick={() => changeCount(1)}
                 disabled={!onActualChange || Number(actualValue) >= (review ? 86400 : 10000)}
                 aria-label={review ? 'Add one second' : 'Add one repetition'}
               >
-                {review ? '+' : '+1 rep'}
+                +
               </button>
             </div>
           ) : (
@@ -307,13 +295,7 @@ export default function PracticeActionDock({
           <Icon name="close" size={19} />
           <span>Quit</span>
         </button>
-        {canLogTarget ? (
-          <button className="qt-control-context pb-zero-option" type="button" disabled={disabled}
-            aria-label="End set early" onClick={() => setConfirmRow(row.id)}>
-            <strong>{context}</strong><small>End set early</small>
-            {row?.side && <small>{row.side === 'left' ? 'Left foot' : 'Right foot'}</small>}
-          </button>
-        ) : <div className="qt-control-context">
+        <div className="qt-control-context">
           {rest ? (
             <>
               <small>Up next{!free && !watch && ` · Set ${row?.setNumber || 1} of ${drill?.sets || 1}`}</small>
@@ -321,17 +303,16 @@ export default function PracticeActionDock({
             </>
           ) : <strong key={`${phase}-${currentSetIndex}`}>{context}</strong>}
           {row?.side && <small>{row.side === 'left' ? 'Left foot' : 'Right foot'}</small>}
-        </div>}
+        </div>
         <button
           className="qt-control-edge qt-control-next"
           type="button"
-          onClick={canLogTarget ? onRecordTarget : requestForward}
+          onClick={requestForward}
           disabled={!nextEnabled}
           aria-label={nextLabel}
-          data-log-target={canLogTarget || undefined}
-          data-partial={(early && !canLogTarget) || undefined}
+          data-partial={partialTime || undefined}
         >
-          <Icon name={early && !canLogTarget ? 'stop' : 'forward'} size={20} />
+          <Icon name={recordingReps ? 'check' : partialTime ? 'stop' : 'forward'} size={20} />
           <span>{nextLabel}</span>
         </button>
       </div>
@@ -380,7 +361,7 @@ export default function PracticeActionDock({
           actions={(close) => (
             <>
               <Button variant="secondary" onClick={close}>
-                {recordPausedTime ? 'Keep paused' : 'Keep practicing'}
+                Keep paused
               </Button>
               <Button
                 disabled={!nextEnabled}
@@ -389,23 +370,21 @@ export default function PracticeActionDock({
                   forwardAction()
                 }}
               >
-                Record {recordedAmount}
+                Record {stoppedTime}
               </Button>
             </>
           )}
         >
           <p>{drill.title} · Set {row.setNumber || currentSetIndex + 1}</p>
-          <p><strong>{amount} of {recordPausedTime ? formatClock(drill.durationSec) : `${drill.reps} reps`}</strong> completed.
+          <p><strong>{stoppedTime} of {formatClock(drill.durationSec)}</strong> completed.
             {cooldownFollows ? ' Cooldown is next.' : finishesPractice ? ' Recording this set finishes your practice.' : ''}</p>
         </Dialog>
       )}
-      <div className="qt-control-progress" aria-hidden="true">
-        <i
-          style={{
-            transform: `scaleX(${Math.max(0, Math.min(1, progress || 0))})`
-          }}
-        />
-      </div>
+      {!recordingReps && (
+        <div className="qt-control-progress" aria-hidden="true">
+          <i style={{ transform: `scaleX(${Math.max(0, Math.min(1, clockProgress || 0))})` }} />
+        </div>
+      )}
     </section>
   )
   return typeof document === 'undefined' ? panel : createPortal(panel, document.body)

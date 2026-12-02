@@ -66,18 +66,6 @@
 .qt-workout-controls[data-layout="playbook"] .qt-control-row{align-items:stretch;}
 .qt-workout-controls[data-layout="playbook"] .qt-control-context{align-self:stretch;}
 
-.qt-workout-controls[data-layout="playbook"] .qt-count-stepper .qt-add-rep {
-  margin-inline-start: auto;
-  width: auto;
-  min-width: 80px;
-  padding: 0 14px;
-  background: #365539;
-  border-color: #365539;
-  color: #fff;
-  font-size: 15px;
-  font-weight: 650;
-  touch-action: manipulation;
-}
 .qt-workout-controls[data-layout="playbook"] .qt-control-next[data-partial] {
   background: var(--qt-work-paper, #fffcf6);
   color: var(--qt-text);
@@ -85,39 +73,30 @@
 .qt-workout-controls[data-layout="playbook"] .qt-control-next span {
   line-height: 1.2;
 }
-@media (hover: hover) {
-  .qt-workout-controls[data-layout="playbook"] .qt-count-stepper .qt-add-rep:hover:not(:disabled) {
-    background: #28452b;
-  }
+/* One primary action for a rep set. Both steppers adjust the same proposed count. */
+.qt-workout-controls[data-layout="playbook"][data-reps] .qt-count-stepper {
+  justify-content: center;
 }
-.qt-workout-controls[data-reps][data-layout="playbook"] .qt-count-stepper label {
-  margin-inline: auto;
+.qt-workout-controls[data-layout="playbook"][data-reps] .qt-count-stepper button {
+  color: #f5f8eb;
+  background: #373f38;
+  border-color: #697367;
+  touch-action: manipulation;
 }
-.qt-workout-controls[data-reps][data-layout="playbook"] .qt-add-rep {
-  margin-inline-start: 0;
-}
-.qt-workout-controls[data-target-met][data-layout="playbook"] .qt-count-stepper .qt-add-rep {
-  color: var(--qt-text);
-  background: var(--qt-surface-2);
-  border-color: var(--qt-border);
-}
-.qt-workout-controls[data-target-met][data-layout="playbook"] .qt-control-next,
-.qt-workout-controls[data-layout="playbook"] .qt-control-next[data-log-target] {
-  background: #365539;
-  color: #fff;
+.qt-workout-controls[data-layout="playbook"][data-reps] .qt-control-next:not(:disabled) {
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
+  background: #d0f878;
+  color: #202820;
+  font-size: 16px;
+  font-weight: 700;
 }
 .qt-workout-controls[data-layout="playbook"]:not([data-field]) .qt-control-context {
   background: var(--qt-surface-2);
   color: var(--qt-muted);
 }
-.qt-workout-controls[data-reps] .qt-control-progress i {
-  transition: transform 150ms ease-out;
-}
-@media (prefers-reduced-motion: reduce) {
-  .qt-workout-controls[data-reps] .qt-control-progress i {
-    transition: none;
-  }
-}
+
 
 .qt-practice-back { min-width: 0; }
 .qt-practice-back span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -232,8 +211,6 @@
 .pb-warmup-progress::-webkit-progress-value { background: #647951; }
 .pb-warmup-progress::-moz-progress-bar { background: #647951; }
 .pb-movement .pb-cue-tempo { margin-top: 4px; font-size: 14px; line-height: 1.45; }
-.qt-workout-controls .pb-zero-option { border: 0; border-radius: 0; }
-.qt-workout-controls .pb-zero-option small:first-of-type { text-decoration: underline; text-underline-offset: 2px; }
 
 .pb-cooldown-actions {
   display: flex;
@@ -313,8 +290,7 @@
 .qt-workout-controls[data-layout="playbook"][data-athletic] .qt-count-stepper label > span {
   color: #c3cdbf;
 }
-.qt-workout-controls[data-layout="playbook"][data-athletic] .qt-control-play,
-.qt-workout-controls[data-layout="playbook"][data-athletic][data-reps]:not([data-target-met]) .qt-add-rep {
+.qt-workout-controls[data-layout="playbook"][data-athletic] .qt-control-play {
   background: #d0f878;
   border-color: #d0f878;
   color: #202820;
