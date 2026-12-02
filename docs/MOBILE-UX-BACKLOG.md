@@ -1,0 +1,18 @@
+# Mobile practice UX backlog
+
+Two independent mobile walkthroughs on December 1, 2026 followed a featured practice from Start through recording work and History. A separate check used sample coach requests in the deployed frontend. This list tracks the agreed order of work. Update the status and verification column as each item lands.
+
+| Priority | Status | Change | Acceptance check |
+| --- | --- | --- | --- |
+| 1 | In progress | Make set actions predictable. Emphasize the counter or timer, label exit and forward actions, and confirm the actual work before ending a set early. | At zero, partial and full counts the player can predict what a tap records. Timed sets visibly pause and resume. Undo remains reachable when available. |
+| 2 | Open | During rest, show one immediate next set or drill. Offer a named list for switching drills. | Between sets the next label names the same drill and correct set. At a drill boundary it names the next drill. Switching and returning preserves recorded work. |
+| 3 | Open | Put the movement cue, dosage, essential setup and compact demo above the fold. Collapse repeated notes and settings. | At 390 × 844 the first cue and work controls are visible together. Opening the demo leaves the underlying layout stationary. |
+| 4 | Open | Give a realistic total practice duration and start prescribed warm-ups in their own phase. | A player can tell how much time to allow. They can skip a warm-up, and practices without one start the first drill directly. |
+| 5 | Open | Lead home with Resume, an assignment or a playable suggestion. Keep My playbook and Create practice close by. | Signed-out newcomers can start immediately. Only an established connection failure prompts reconnection. |
+| 6 | Open | Make History show the actual session origin and recorded work. | Featured, assigned and self-made runs remain distinguishable. Partial runs show real counts or measured time and offer Resume. |
+| 7 | Open | Label practice creation and make all drill filters discoverable. Keep search, With video, add buttons and the running count. | A player can find Agility and With video, add a drill and preview the resulting practice on a narrow phone. |
+| 8 | Open | Put the coach request's current action first. | Review practice leads during review, progress leads during publishing, and Text practice or Copy link leads when ready. Technical details and alert preferences are secondary. |
+
+## Visual checks across the backlog
+
+Keep the paper surfaces, serif headings and soccer field markings. Use terracotta for starting or selecting, green for progress and forward actions, amber for recoverable problems and red for exit or discard. Pair each color with a label or symbol. Use subtle gradients only where they help, such as a hint of more content in a scrolling filter row. Leave space around the cue and the action. Keep targets at least 44 pixels, the dock stable during transitions and focus intact under reduced motion.
