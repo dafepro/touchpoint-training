@@ -118,7 +118,6 @@ export default function MyPracticesView({
   onImport,
   onShare,
   onStar,
-  onRandom,
   onOwnDrill,
   onOpenDrill,
   onWatchDrill,
@@ -242,22 +241,9 @@ export default function MyPracticesView({
               Import practice
             </Button>
           )}
-        </div>
-        <div className="pb-quick-actions">
-          <button type="button" disabled={disabled} onClick={onRandom}>
-            <Icon name="shuffle" />
-            <span>
-              <strong>Surprise me</strong>
-            </span>
-            <Icon name="arrow" size={16} />
-          </button>
-          <button type="button" disabled={disabled} onClick={onOwnDrill}>
-            <Icon name="pencil" />
-            <span>
-              <strong>Create drill</strong>
-            </span>
-            <Icon name="arrow" size={16} />
-          </button>
+          <Button variant="secondary" icon="pencil" disabled={disabled} onClick={onOwnDrill}>
+            Create drill
+          </Button>
         </div>
       </section>
     </div>

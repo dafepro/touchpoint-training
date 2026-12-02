@@ -480,6 +480,7 @@ describe('Playbook connected React flows with durable local storage', () => {
 
   it('recovers from a random no-match setup and starts exactly the displayed whole proposal', async () => {
     await load()
+    await user.click(button('Find a practice'))
     await user.click(screen.getByRole('button', { name: /Surprise me/ }))
     await user.click(screen.getByRole('button', { name: /Your setup/ }))
     await user.click(screen.getByRole('checkbox', { name: 'Only drills with a demonstration', exact: true }))

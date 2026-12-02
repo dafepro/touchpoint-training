@@ -267,7 +267,9 @@ test('random practice respects available space, equipment and video requirements
     let sequence = 0
     crypto.randomUUID = () => `00000000-0000-4000-8000-${String(++sequence).padStart(12, '0')}`
   })
-  await page.getByRole('button', { name: /Surprise me/ }).click()
+  await page.getByRole('button', { name: 'Find a practice', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Find a practice' })
+    .getByRole('button', { name: 'Surprise me', exact: true }).click()
   await page.getByRole('button', { name: /Your setup/ }).click()
   await page.getByRole('combobox', { name: 'Where?', exact: true }).selectOption('indoor')
   await page.getByRole('checkbox', { name: 'Only drills with a demonstration', exact: true }).check()
@@ -309,6 +311,35 @@ test('random practice respects available space, equipment and video requirements
     .click()
   await expect(page.getByRole('heading', { name: 'Me', exact: true })).toBeVisible()
   await expect(page.locator('.qt-history-row')).toHaveCount(0)
+})
+
+test('a player can find a drill by skill and start it directly from Home', async ({ page }, testInfo) => {
+  const button = name => page.getByRole('button', { name, exact: true })
+  const find = button('Find a practice')
+  await find.click()
+  const choices = page.getByRole('dialog', { name: 'Find a practice', exact: true })
+  const mix = choices.getByRole('button', { name: 'Surprise me', exact: true })
+  const browse = choices.getByRole('button', { name: 'Browse drills', exact: true })
+  // WebKit rounds the edges of transformed sheet rows to fractional pixels.
+  await expect(mix).toBeInViewport({ ratio: 0.99 })
+  await expect(browse).toBeInViewport({ ratio: 0.99 })
+  await noHorizontalOverflow(page)
+  await capture(page, testInfo, 'practice-choices')
+  await browse.click()
+  await expect(page.getByRole('heading', { name: 'Browse drills', level: 1 })).toBeVisible()
+  await button('Agility').click()
+  await expect(button('Agility')).toHaveAttribute('aria-pressed', 'true')
+  const agility = 'Synthetic agility steps'
+  await expect(button(`Start ${firstTitle}`)).toHaveCount(0)
+  await button(`Preview ${agility}`).click()
+  const guide = page.getByRole('dialog', { name: agility, exact: true })
+  await expect(guide.getByRole('button', { name: 'Start this drill', exact: true })).toBeEnabled()
+  await guide.getByRole('button', { name: 'Close dialog', exact: true }).click()
+  await expect(button('Agility')).toHaveAttribute('aria-pressed', 'true')
+  await noHorizontalOverflow(page)
+  await button(`Start ${agility}`).click()
+  await expect(page.getByRole('heading', { name: agility, level: 1 })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Practice controls' })).toHaveAttribute('data-phase', 'working')
 })
 
 test('an organizer previews the player experience and opens its shared practice in a fresh context', async ({

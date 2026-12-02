@@ -4,6 +4,7 @@ import Disclosure from '../components/Disclosure.jsx'
 import Reveal from '../components/Reveal.jsx'
 import PracticeSketch from '../components/PracticeSketch.jsx'
 import PracticePreparation from '../components/PracticePreparation.jsx'
+import { HomePracticeActions } from '../components/PracticeFinder.jsx'
 import { SessionDetail } from '../views/HistoryDetails.jsx'
 import { Button, LoadingState, Notice, prescriptionLabel, countLabel, isVideoReview, isSelfPacedPractice } from '../components/ui.jsx'
 import { consent } from './model.js'
@@ -117,6 +118,7 @@ function PracticeAssignment({
   onResume,
   onRepeat,
   completion,
+  alternative,
   home = false
 }) {
   const [feedback, setFeedback] = useState('')
@@ -149,26 +151,30 @@ function PracticeAssignment({
       {!coach && record.status === 'pending' && (
         <div className="pb-assignment-accept">
           <p>{consent}</p>
-          <Button
-            disabled={busy}
-            onClick={() => mutate({ id: record.id, revision: record.revision, action: 'accept' })}
-          >
-            Accept assignment
-          </Button>
+          <HomePracticeActions alternative={alternative}>
+            <Button
+              disabled={busy}
+              onClick={() => mutate({ id: record.id, revision: record.revision, action: 'accept' })}
+            >
+              Accept assignment
+            </Button>
+          </HomePracticeActions>
         </div>
       )}
       {!coach && record.status === 'accepted' && (
         <>
           {!completion && (
-            <Button
-              className="pb-assignment-start"
-              icon="play"
-              variant={matches.length ? 'secondary' : 'primary'}
-              disabled={busy || disabled}
-              onClick={() => (resume ? onResume?.() : onStart(record.practice, record.id))}
-            >
-              {resume ? 'Resume practice' : 'Start practice'}
-            </Button>
+            <HomePracticeActions alternative={alternative}>
+              <Button
+                className="pb-assignment-start"
+                icon="play"
+                variant={matches.length ? 'secondary' : 'primary'}
+                disabled={busy || disabled}
+                onClick={() => (resume ? onResume?.() : onStart(record.practice, record.id))}
+              >
+                {resume ? 'Resume practice' : 'Start practice'}
+              </Button>
+            </HomePracticeActions>
           )}
           <Submission record={record} sessions={sessions} busy={busy} mutate={mutate} />
         </>
@@ -224,7 +230,7 @@ function PracticeAssignment({
   )
 }
 
-function ResumePractice({ session, onResume, disabled }) {
+function ResumePractice({ session, onResume, disabled, alternative }) {
   const row = session.rows.find((item) => item.id === session.currentRowId)
   const drill = row && session.assignment.drills.find((item) => item.id === row.drillId)
   const review = isVideoReview(session.assignment)
@@ -233,9 +239,11 @@ function ResumePractice({ session, onResume, disabled }) {
     <article className="pb-assignment-card pb-home-resume" aria-label="Practice in progress">
       <div><span className="pb-state-chip">In progress</span><h2>{session.assignment.title}</h2></div>
       {context && <p>{context}{row && session.phase !== 'warmup' && drill?.sets > 1 && ` · Set ${row.setNumber} of ${drill.sets}`}</p>}
-      <Button className="pb-assignment-start" icon="play" onClick={onResume} disabled={disabled}>
-        {review ? 'Resume review' : 'Resume practice'}
-      </Button>
+      <HomePracticeActions alternative={alternative}>
+        <Button className="pb-assignment-start" icon="play" onClick={onResume} disabled={disabled}>
+          {review ? 'Resume review' : 'Resume practice'}
+        </Button>
+      </HomePracticeActions>
     </article>
   )
 }
@@ -250,6 +258,7 @@ export default function AssignmentsView({
   disabled,
   embedded = false,
   fallback = null,
+  alternative,
   focusId = null
 }) {
   const { records, loading, signedIn, wasConnected, error, auth, busy, refresh, mutate } = useAssignments(coach)
@@ -276,7 +285,7 @@ export default function AssignmentsView({
     setCreating(true)
     requestAnimationFrame(() => emailInput.current?.focus())
   }
-  const card = (record, completion = false) => (
+  const card = (record, completion = false, homeAlternative) => (
     <PracticeAssignment
       key={record.id}
       record={record}
@@ -298,6 +307,7 @@ export default function AssignmentsView({
       onRepeat={() => repeat(record)}
       completion={completion}
       home={embedded}
+      alternative={homeAlternative}
     />
   )
   const playerJournal = !coach && journal.length > 0 && (
@@ -333,10 +343,10 @@ export default function AssignmentsView({
     return (
       <section className="pb-assignments pb-assignments--embedded" aria-label="Coach assignments">
         {activeSession ? (
-          <ResumePractice session={activeSession} onResume={onResume} disabled={disabled} />
+          <ResumePractice session={activeSession} onResume={onResume} disabled={disabled} alternative={alternative} />
         ) : loading && wasConnected ? (
           <LoadingState label="Checking coach assignments" />
-        ) : lead ? card(lead) : fallback}
+        ) : lead ? card(lead, false, alternative) : fallback}
         {signedIn && error && <Notice title="Assignment update needs attention" tone="warning">{error}</Notice>}
         {reconnect && (auth ? (
           <a className="pb-account-link" href="/api/player/login">Reconnect coach assignments <Icon name="arrow" size={16} /></a>
