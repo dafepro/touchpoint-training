@@ -103,14 +103,15 @@ test('coach submits recipients and follows research into a reviewable proposal',
     }
   ]
   await expect(page.getByRole('heading', { name: plan.title, exact: true })).toBeVisible({ timeout: 10000 })
+  await expect(page.getByRole('link', { name: 'Review pull request' })).toBeVisible()
+  await page.getByRole('button', { name: 'Request details', exact: true }).click()
   await expect(page.getByText(plan.goal, { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Technical details', exact: true }).click()
   await expect(page.getByRole('link', { name: 'Open pull request', exact: false })).toHaveAttribute(
     'href',
     requests[0].prUrl
   )
   await expect(page.getByText('2 recipients · private', { exact: true })).toBeVisible()
-  await page.getByText('1 drill', { exact: true }).click()
+  await page.getByRole('button', { name: '1 drill', exact: true }).click()
   await expect(page.getByRole('link', { name: 'Example coaching guide', exact: false })).toBeVisible()
   await noHorizontalOverflow(page)
   await capture(page, testInfo, 'coach-review-proposal')
@@ -206,15 +207,17 @@ test('publication enables manual texting and alerts the coach once', async ({ pa
   await page.reload()
   await expect(page.getByText('Publishing practice', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Text practice' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Alert settings' }).click()
   await page.getByRole('button', { name: 'Browser alerts' }).click()
   await expect(page.getByRole('button', { name: 'Browser alerts' })).toHaveAttribute('aria-pressed', 'true')
 
+  await page.getByRole('button', { name: 'Close dialog' }).click()
   job.status = 'notification_setup'
   job.practiceUrl = pass.link
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
   const textPractice = page.getByRole('button', { name: 'Text practice' })
   await expect(textPractice).toBeVisible({ timeout: 12000 })
-  await expect(page.getByText('Practice ready. Share the link from the request card.')).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: /^Practice ready$/ })).toHaveText('Practice ready')
   await expect.poll(() => page.evaluate(() => window.coachTest.alerts.length)).toBe(1)
   await textPractice.click()
   await expect
@@ -510,7 +513,7 @@ test('a failed revision retries its existing request and keeps the same PR and r
   await page.getByRole('button', { name: 'Retry revision', exact: true }).click()
   await expect(page.getByText('Retrying revision', { exact: true })).toBeVisible()
   expect(posts).toBe(1)
-  await page.getByRole('button', { name: 'Technical details', exact: true }).click()
+  await page.getByRole('button', { name: 'Request details', exact: true }).click()
   await expect(page.getByRole('link', { name: 'Open pull request' })).toHaveAttribute('href', job.prUrl)
   await expect(page.getByRole('button', { name: 'Retry revision', exact: true })).toHaveCount(0)
   await capture(page, testInfo, 'coach-retrying-preserved-revision')

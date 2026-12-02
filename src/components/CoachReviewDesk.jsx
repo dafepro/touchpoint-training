@@ -231,7 +231,7 @@ export default function CoachReviewDesk({ job, canReview, paused, onReview, onCl
               />{' '}
               I reviewed the instructions, targets and demonstrations for this version.
             </label>
-            {job.recipientCount > 0 && <p>Notifies {job.recipientCount} recipients after publication.</p>}
+            {job.recipientCount > 0 && <p>{job.recipientCount} intended {job.recipientCount === 1 ? 'recipient' : 'recipients'}.</p>}
             <Button disabled={disabled || dirty || !!feedback.trim() || !checked} onClick={() => void act('approve')}>
               {busy ? 'Saving review…' : 'Approve for publishing'}
             </Button>

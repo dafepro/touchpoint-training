@@ -43,15 +43,20 @@ export default function CoachPracticeShare({ url, recipients = [] }) {
     await copy()
   }
 
+  const textFirst = phones.length > 0
+  const textButton = (
+    <Button icon="message" variant={textFirst ? 'primary' : 'secondary'} onClick={share} disabled={sharing}>
+      Text practice
+    </Button>
+  )
+  const copyButton = (
+    <Button icon="share" variant={textFirst ? 'secondary' : 'primary'} onClick={copy}>Copy link</Button>
+  )
   return (
     <div className="pb-coach-share">
       <div className="pb-coach-share-actions">
-        <Button icon="message" onClick={share} disabled={sharing}>
-          Text practice
-        </Button>
-        <Button variant="secondary" icon="share" onClick={copy}>
-          Copy link
-        </Button>
+        {textFirst ? textButton : copyButton}
+        {textFirst ? copyButton : textButton}
       </div>
       <p className="qt-fine-print" role="status">
         {message}

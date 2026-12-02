@@ -1,6 +1,6 @@
 import CoachReviewDesk from '../components/CoachReviewDesk.jsx'
 import { useEffect, useRef, useState } from 'react'
-import { Button, Notice } from '../components/ui.jsx'
+import { Button, countLabel, Notice } from '../components/ui.jsx'
 import Icon from '../components/Icon.jsx'
 import Disclosure from '../components/Disclosure.jsx'
 import Reveal from '../components/Reveal.jsx'
@@ -101,65 +101,11 @@ async function api(path, options) {
   if (!response.ok) throw new Error(data.error || 'The coaching service is unavailable.')
   return data
 }
-function RequestCard({ job, onRevise, onRetry, retrying, onReview }) {
-  const step = job.practiceUrl
-    ? 3
-    : job.status === 'publishing' || job.deskApproved
-      ? 2
-      : job.status === 'submitted'
-        ? 1
-        : 0
+function RequestDetails({ job }) {
   return (
-    <article
-      id={`coach-request-${job.id}`}
-      className="pb-coach-request"
-      aria-label={job.publishedTitle || job.plan?.title || 'Practice request'}
-    >
-      <div className="pb-coach-request-meta">
-        <span className="qt-eyebrow">
-          {job.deskApproved && job.status === 'submitted'
-            ? 'Approved · checking publication'
-            : statusLabel[job.status] || 'Request received'}
-        </span>
-        <time dateTime={new Date(job.createdAt).toISOString()}>
-          {new Date(job.createdAt).toLocaleDateString(undefined, {
-            month: 'short',
-            day: 'numeric'
-          })}
-        </time>
-      </div>
-      <h3>{job.publishedTitle || job.plan?.title || 'Your next practice'}</h3>
-      {job.plan ? (
-        <div className="pb-coach-goal">
-          <span>Focus</span>
-          <p>{job.plan.goal}</p>
-        </div>
-      ) : (
-        <p>{job.brief}</p>
-      )}
-      {!['failed', 'rejected', 'attention', 'closed'].includes(job.status) && (
-        <ol className="pb-coach-progress" aria-label="Practice request progress">
-          {['Draft', 'Review', 'Publishing', 'Ready'].map((label, index) => (
-            <li
-              key={label}
-              data-state={index < step ? 'done' : index === step ? 'current' : 'waiting'}
-              aria-current={index === step ? 'step' : undefined}
-            >
-              <span>{index < step ? <Icon name="check" size={12} /> : index + 1}</span>
-              {label}
-            </li>
-          ))}
-        </ol>
-      )}
-      {job.reason && (
-        <p className="pb-coach-reason" role="status">
-          {job.reason}
-        </p>
-      )}
-      {job.deskApproved && !job.practiceUrl && <p role="status">Approved · publication checks are in progress.</p>}
-      {job.status === 'publishing' && !job.practiceUrl && (
-        <p role="status">Publishing your practice. Sharing becomes available when it is verified live.</p>
-      )}
+    <Disclosure className="pb-request-details" summary="Request details">
+      {job.plan?.goal && <p className="pb-request-focus"><strong>Practice focus</strong><span>{job.plan.goal}</span></p>}
+      {job.brief && <p className="pb-request-focus"><strong>Coach’s brief</strong><span>{job.brief}</span></p>}
       {job.plan && (
         <Disclosure summary={`${job.plan.drills.length} ${job.plan.drills.length === 1 ? 'drill' : 'drills'}`}>
           <ol className="pb-coach-drills">
@@ -202,52 +148,6 @@ function RequestCard({ job, onRevise, onRetry, retrying, onReview }) {
           </ol>
         </Disclosure>
       )}
-      <div className="pb-coach-request-links">
-        {job.canRetryRevision && (
-          <button type="button" disabled={retrying} onClick={() => onRetry(job)}>
-            Retry revision
-          </button>
-        )}
-        {['failed', 'rejected'].includes(job.status) && (
-          <button type="button" onClick={() => onRevise(job)}>
-            <Icon name="pencil" size={14} />
-            Revise brief
-          </button>
-        )}
-        {job.plan && job.reviewPractice && job.headSha && job.status === 'submitted' && (
-          <Button onClick={() => onReview(job)}>Review practice</Button>
-        )}
-        {job.practiceUrl && (
-          <a href={job.practiceUrl}>
-            Open practice <Icon name="forward" size={14} />
-          </a>
-        )}
-      </div>
-      {(job.prUrl || job.issueUrl || job.progress) && (
-        <Disclosure summary="Technical details">
-          {job.progress && (
-            <p>
-              {job.progress.message}{' '}
-              {job.progress.url && (
-                <a href={job.progress.url} target="_blank" rel="noreferrer">
-                  Build details
-                </a>
-              )}
-            </p>
-          )}
-          {(job.prUrl || job.issueUrl) && (
-            <a href={job.prUrl || job.issueUrl} target="_blank" rel="noreferrer">
-              Open pull request
-            </a>
-          )}
-          {job.headSha && (
-            <p>
-              Version: <code>{job.headSha.slice(0, 12)}</code>
-            </p>
-          )}
-        </Disclosure>
-      )}
-      {job.practiceUrl && <CoachPracticeShare url={job.practiceUrl} recipients={job.recipients} />}
       {job.submitterEmail && <p className="pb-coach-submitter">Requested by {job.submitterEmail}</p>}
       {job.recipients?.length > 0 && (
         <Disclosure
@@ -263,13 +163,134 @@ function RequestCard({ job, onRevise, onRetry, retrying, onReview }) {
           </ul>
         </Disclosure>
       )}
-      {job.practiceUrl && job.status === 'notification_attention' && (
-        <small>
-          {job.notifications?.some((item) => item.status === 'opt_in_required')
-            ? 'A recipient hasn’t opted in to texts. Share the link yourself.'
-            : 'Some notifications need attention. You can share the link above.'}
-        </small>
+      {(job.prUrl || job.issueUrl || job.progress || job.reason) && (
+        <div className="pb-coach-technical">
+          <h4>Technical details</h4>
+          {job.reason && <p>{job.reason}</p>}
+          {job.progress && (
+            <p>
+              {job.progress.message}{' '}
+              {job.progress.url && (
+                <a href={job.progress.url} target="_blank" rel="noreferrer">
+                  Build details
+                </a>
+              )}
+            </p>
+          )}
+          {(job.prUrl || job.issueUrl) && (
+            <a href={job.prUrl || job.issueUrl} target="_blank" rel="noreferrer">
+              {job.prUrl ? 'Open pull request' : 'Open issue'}
+            </a>
+          )}
+          {job.headSha && (
+            <p>
+              Version: <code>{job.headSha.slice(0, 12)}</code>
+            </p>
+          )}
+        </div>
       )}
+    </Disclosure>
+  )
+}
+
+const publicationSteps = ['Build', 'Publish', 'Verify link']
+const publicationStages = {
+  building: { step: 'Build', message: 'Building the approved practice.' },
+  waiting_build: { step: 'Build', message: 'Waiting for the build to start.' },
+  retrying_ci: { step: 'Build', message: 'Retrying the build.' },
+  checks_failed: { step: 'Build', message: 'The build needs attention.', blocked: true },
+  validating: { step: 'Publish', message: 'Checking the release before deployment.' },
+  deploying: { step: 'Publish', message: 'Publishing the approved practice.' },
+  retrying_deploy: { step: 'Publish', message: 'Retrying publication.' },
+  deployment_failed: { step: 'Publish', message: 'Publication needs attention.', blocked: true },
+  deployed: { step: 'Verify link', message: 'Checking the live practice link.' }
+}
+
+function PublicationProgress({ job }) {
+  const stage = job.progress?.stage
+  let progress = publicationStages[stage]
+  if (!progress) {
+    if (job.status === 'submitted') progress = { step: 'Build', message: 'Checking the approved version.' }
+    else if (stage === 'passed') progress = { step: 'Publish', message: 'Build passed. Waiting for deployment.' }
+    else progress = { step: 'Build', message: 'Preparing the approved practice.' }
+  }
+  const { message, blocked } = progress
+  const step = publicationSteps.indexOf(progress.step)
+  return (
+    <div className="pb-publication" data-blocked={blocked || undefined}>
+      <p role="status"><Icon name={blocked ? 'warning' : 'clock'} size={17} />{message}</p>
+      <ol className="pb-coach-progress" aria-label="Publication progress">
+        {publicationSteps.map((label, index) => (
+          <li key={label} data-state={index < step ? 'done' : index === step ? 'current' : 'waiting'}
+            aria-current={index === step ? 'step' : undefined}>
+            <span>{index < step ? <Icon name="check" size={12} /> : index + 1}</span>{label}
+          </li>
+        ))}
+      </ol>
+      {blocked && job.progress.url && <a href={job.progress.url} target="_blank" rel="noreferrer">Inspect failed run</a>}
+    </div>
+  )
+}
+
+function RequestCard({ job, onRevise, onRetry, retrying, onReview, canReview }) {
+  const ready = !!job.practiceUrl
+  const publishing = !ready && (job.status === 'publishing' || (job.status === 'submitted' && job.deskApproved))
+  const review = !ready && !publishing && job.status === 'submitted'
+  const title = job.publishedTitle || job.plan?.title
+  const recipientCount = job.recipientCount ?? job.recipients?.length ?? 0
+  const requestTitle = title || (job.brief?.length > 85 ? job.brief.slice(0, 82).trimEnd() + '…' : job.brief) || 'Practice request'
+  let label = statusLabel[job.status] || 'Request received'
+  if (publishing) label = 'Publishing practice'
+  else if (ready && !['notification_attention', 'notifying'].includes(job.status)) label = 'Practice ready'
+  else if (!ready && ['ready', 'notified', 'notifying', 'notification_attention', 'notification_setup'].includes(job.status))
+    label = 'Checking practice link'
+  return (
+    <article id={`coach-request-${job.id}`} className="pb-coach-request" tabIndex={-1} aria-label={requestTitle}>
+      <div className="pb-coach-request-meta">
+        <span className="qt-eyebrow">{label}</span>
+        <time dateTime={new Date(job.createdAt).toISOString()}>
+          {new Date(job.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+        </time>
+      </div>
+      <h3>{requestTitle}</h3>
+      {ready ? (
+        <>
+          <CoachPracticeShare url={job.practiceUrl} recipients={job.recipients} />
+          {job.status === 'notification_attention' && (
+            <p role="status">{job.notifications?.some(item => item.status === 'opt_in_required')
+              ? 'A recipient hasn’t opted in to texts. Share the link yourself.'
+              : 'Some notifications need attention. You can share the link yourself.'}</p>
+          )}
+        </>
+      ) : publishing ? <PublicationProgress job={job} /> : (
+        <>
+          {job.reason && <p className="pb-coach-reason" role="status">{job.reason}</p>}
+          {review && (job.plan && job.reviewPractice && job.headSha
+            ? <Button className="pb-request-primary" icon="clipboard" onClick={() => onReview(job)}>
+                {canReview ? 'Review practice' : 'View practice'}
+              </Button>
+            : (job.prUrl || job.issueUrl) && <a className="qt-button qt-button--primary pb-request-primary"
+                href={job.prUrl || job.issueUrl} target="_blank" rel="noreferrer">
+                {job.prUrl ? 'Review pull request' : 'View proposal'} <Icon name="arrow" size={16} />
+              </a>)}
+          {job.canRetryRevision && (
+            <Button className="pb-request-primary" disabled={retrying} onClick={() => onRetry(job)}>Retry revision</Button>
+          )}
+          {['failed', 'rejected'].includes(job.status) && (
+            <Button className="pb-request-primary" icon="pencil" onClick={() => onRevise(job)}>Revise brief</Button>
+          )}
+          {job.status === 'attention' && !job.canRetryRevision && (job.progress?.url || job.prUrl) && (
+            <a className="pb-request-inspect" href={job.progress?.url || job.prUrl} target="_blank" rel="noreferrer">Inspect request</a>
+          )}
+        </>
+      )}
+      <div className="pb-request-summary">
+        {job.plan && <span>{countLabel(job.plan.drills.length, 'drill')}</span>}
+        {recipientCount > 0 && <span>{countLabel(recipientCount, 'recipient')}</span>}
+        {ready && <a href={job.practiceUrl}>Open practice <Icon name="forward" size={14} /></a>}
+      </div>
+      {(job.brief || title || job.submitterEmail || recipientCount > 0 || job.prUrl || job.issueUrl || job.progress) &&
+        <RequestDetails job={job} />}
     </article>
   )
 }
@@ -503,9 +524,8 @@ export default function CoachView() {
         <div>
           <h1>Coach’s desk</h1>
         </div>
-        <Icon name="pencil" size={26} />
+        <CoachReadyAlerts jobs={jobs} />
       </header>
-      <CoachReadyAlerts jobs={jobs} />
       {error && !composerOpen && (
         <Notice title="Request needs attention" tone="error">
           {error}
@@ -513,20 +533,23 @@ export default function CoachView() {
       )}
       {config?.paused && <Notice title="Coach requests are paused">Your draft is saved.</Notice>}
       {jobs.length > 0 && (
-        <button
-          className="pb-coach-compose-toggle"
-          type="button"
-          aria-expanded={composerOpen}
-          aria-controls="coach-composer"
-          onClick={() => {
-            focusComposer.current = !composerOpen
-            setComposerOpen((value) => !value)
-          }}
-        >
-          <Icon name="plus" size={18} />
-          <span>{composerOpen ? 'Close draft' : 'New practice'}</span>
-          {!composerOpen && brief && <small>Draft saved</small>}
-        </button>
+        <div className="pb-request-list-heading">
+          <h2 ref={heading} tabIndex={-1}>Your requests</h2>
+          <button
+            className="pb-coach-compose-toggle"
+            type="button"
+            aria-expanded={composerOpen}
+            aria-controls="coach-composer"
+            onClick={() => {
+              focusComposer.current = !composerOpen
+              setComposerOpen((value) => !value)
+            }}
+          >
+            <Icon name="plus" size={18} />
+            <span>{composerOpen ? 'Close draft' : 'New practice'}</span>
+            {!composerOpen && brief && <small>Draft saved</small>}
+          </button>
+        </div>
       )}
       <Reveal open={composerOpen} id="coach-composer" className="pb-coach-composer">
         <form onSubmit={submit} className="pb-coach-form">
@@ -593,15 +616,13 @@ export default function CoachView() {
       </Reveal>
       {jobs.length > 0 && (
         <section className="pb-coach-requests" aria-label="Your coaching requests">
-          <h2 ref={heading} tabIndex={-1}>
-            Your requests
-          </h2>
           {jobs.map((job) => (
             <RequestCard
               key={job.id}
               job={job}
               onRevise={revise}
               onRetry={retryRevision}
+              canReview={coach?.canReview}
               retrying={retrying === job.id}
               onReview={(job) => setReviewId(job.id)}
             />
@@ -615,7 +636,14 @@ export default function CoachView() {
           canReview={coach?.canReview}
           paused={config?.paused}
           onReview={review}
-          onClose={() => setReviewId(null)}
+          onClose={() => {
+            setReviewId(null)
+            requestAnimationFrame(() => {
+              // Approval removes the button that opened the dialog. Return to the same request.
+              if (document.activeElement === document.body)
+                document.getElementById(`coach-request-${reviewId}`)?.focus({ preventScroll: true })
+            })
+          }}
         />
       )}
     </div>
