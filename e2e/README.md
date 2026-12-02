@@ -36,9 +36,10 @@ inapplicable stress/project combinations are deliberately skipped (the compact
 boundary runs on both mobile engines and reduced motion; CSS zoom runs on desktop
 Chromium). Consult the current HTML report for exact execution counts.
 
-Frame samples verify real intermediate translation/opacity, continuous outgoing
-and incoming drill content, stable work controls, persistent navigation, inert
-visual snapshots and complete cleanup. Media tests verify actual native looping,
+Motion tests seek the browser's running CSS animations at five points and measure
+the rendered opacity, height and drill translation. Frame samples also check that
+the work controls, navigation and video stay mounted, outgoing visuals stay inert,
+and the browser removes transition snapshots. Media tests verify native looping,
 speed, mute resets, and recovery from injected playback failure. Layout stress
 covers 320×568, long text, a 12-drill rail, 10,000 reps, and a 24-hour timer. The 200%
 CSS zoom fixture is explicitly not evidence of OS text scaling or hardware testing.
@@ -48,8 +49,6 @@ its reports as `playbook-browser-review-linux-chromium` and
 `playbook-browser-review-macos-webkit`. The five Chromium projects run on Linux;
 the iPhone WebKit project runs on native macOS for Safari-platform media and
 frame timing. Every project retains the same flow, motion, and playback assertions.
-Linux software WebKit also passed the flow/media cases but did not consistently
-sample intermediate frames of short composited animations.
 Playwright is pinned to 1.63.0 while
 investigating Linux WebKit failures with 1.64.1; that version has a documented
 [rendering regression](https://github.com/microsoft/playwright/issues/43426).

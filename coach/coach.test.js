@@ -79,7 +79,7 @@ function setup(extra = {}) {
     OPENAI_API_KEY: 'test-openai-key',
     OPENAI_MODEL: 'test-model',
     COACH_GITHUB_TOKEN: 'test-gh-key',
-    COACH_GITHUB_REPOSITORY: 'dafepro/openGym',
+    COACH_GITHUB_REPOSITORY: 'dafepro/touchpoint-training',
     RESEND_API_KEY: 'test-email',
     COACH_EMAIL_FROM: 'coach@example.org',
     ...extra,
@@ -347,7 +347,7 @@ describe('durable coach workflow', () => {
     const original = env.TEST_FETCH
     env.TEST_FETCH = async (url, options) =>
       url.endsWith('/source.html')
-        ? new Response(`/tree/${sha}/training`)
+        ? new Response(`<a href="https://github.com/dafepro/touchpoint-training/tree/${sha}">Source</a>`)
         : url.endsWith('/api/catalog')
           ? Response.json(catalog)
           : original(url, options)
@@ -707,6 +707,7 @@ it('preserves failed revision feedback and admits only one explicit retry on the
     plan,
     headSha: 'a'.repeat(40),
     prNumber: 39,
+    sourceRepository: 'dafepro/touchpoint-training',
     status: 'submitted',
     recipients: [],
     createdAt: Date.now(),

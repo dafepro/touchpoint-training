@@ -17,7 +17,7 @@ const brief =
 const base = {
   APP_ORIGIN: 'https://train.quicktrack.cc',
   COACH_ORIGIN_HOST: 'coach-origin.quicktrack.cc',
-  COACH_GITHUB_REPOSITORY: 'dafepro/openGym',
+  COACH_GITHUB_REPOSITORY: 'dafepro/touchpoint-training',
   OPENAI_API_KEY: 'test',
   OPENAI_MODEL: 'test-model',
   COACH_GITHUB_TOKEN: 'test',
@@ -119,15 +119,21 @@ test('SQLite restart preserves queue, idempotency, and exactly one PR', async (t
   const f = fixture(t),
     provider = providers()
   f.env.TEST_FETCH = provider.fetch
-  let clock = Date.now()
-  let store = new CoachStore(f.filename, f.env, { now: () => clock })
+  // Queue alarm writes and SQLite's due query must observe the same clock,
+  // including while the first HTTP Request is initialized on a cold runner.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  let store = new CoachStore(f.filename, f.env)
   const id = crypto.randomUUID()
   assert.equal((await enqueue(store, owner, id)).status, 202)
   store.close()
-  store = new CoachStore(f.filename, f.env, { now: () => clock })
+  store = new CoachStore(f.filename, f.env)
   t.after(() => store.close())
   assert.equal((await enqueue(store, owner, id)).status, 200)
-  clock += 2000
+  t.mock.timers.tick(999)
+  await store.tick()
+  assert.equal((await store.storage(owner).get(`job:${id}`)).status, 'queued')
+  assert.equal(provider.calls.length, 0)
+  t.mock.timers.tick(1)
   await store.tick()
   await store.tick()
   assert.equal(
@@ -414,11 +420,8 @@ test('authenticated HTTP request goes through SQLite, research and PR creation; 
   )
   const provider = providers()
   f.env.TEST_FETCH = provider.fetch
-  let clock = Date.now()
-  const app = createCoachServer(f.env, {
-    filename: f.filename,
-    now: () => clock,
-  })
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const app = createCoachServer(f.env, { filename: f.filename })
   await new Promise((done) => app.server.listen(0, '127.0.0.1', done))
   t.after(() => app.close())
   const origin = `http://127.0.0.1:${app.server.address().port}`
@@ -472,13 +475,13 @@ test('authenticated HTTP request goes through SQLite, research and PR creation; 
     ).status,
     429,
   )
-  clock += 2000
+  t.mock.timers.tick(1000)
   await app.store.tick()
   const result = await (await call('/api/coach/requests')).json()
   assert.equal(result.requests[0].status, 'submitted')
   assert.equal(
     result.requests[0].prUrl,
-    'https://github.com/dafepro/openGym/pull/123',
+    'https://github.com/dafepro/touchpoint-training/pull/123',
   )
   assert.equal(
     provider.calls.filter((c) => c.url.includes('api.openai.com')).length,

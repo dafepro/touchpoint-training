@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import {
+  github,
   approvalDecision,
   nextFeedback,
   REQUIRED_CHECKS,
@@ -24,9 +25,10 @@ import {
   readPracticeCode,
 } from '../src/domain/practice-code.js'
 import { verifyDemonstrations } from './videos.js'
-import { issuePlan, approvedIssue } from './approved-issues.js'
+import { issuePlan, approvedIssue, importApprovedIssue } from './approved-issues.js'
 import { researchPractice } from './agent.js'
-import { publishedPractice } from './publication.js'
+import { sourceNotice } from '../scripts/source-notice.mjs'
+import { deployedSourceSha, publishedPractice } from './publication.js'
 import {
   parseRecipients,
   collectRecipients,
@@ -86,7 +88,7 @@ const pr = {
   head: {
     sha: job.headSha,
     ref: `coach-practice-${id}`,
-    repo: { full_name: 'dafepro/openGym' },
+    repo: { full_name: 'dafepro/touchpoint-training' },
   },
   base: { ref: RELEASE_BRANCH },
 }
@@ -258,13 +260,20 @@ describe('practice publishing trust boundaries', () => {
       TEST_FETCH: async (url) =>
         url.endsWith('/api/catalog')
           ? Response.json(catalog)
-          : new Response(
-              `https://github.com/dafepro/openGym/tree/${job.mergeSha}/training`,
-            ),
+          : new Response(sourceNotice(job.mergeSha)),
     }
     const result = await publishedPractice(job, env)
     expect(result.status).toBe('ready')
     expect(result.practiceUrl).toContain('#/shared/QT3')
+    const newer = 'c'.repeat(40)
+    const fetcher = env.TEST_FETCH
+    env.COACH_GITHUB_REPOSITORY = 'dafepro/touchpoint-training'
+    env.TEST_FETCH = async url => {
+      if (url.endsWith('/source.html')) return new Response(sourceNotice(newer))
+      if (url === `https://api.github.com/repos/dafepro/touchpoint-training/compare/${job.mergeSha}...${newer}`) return Response.json({ status: 'ahead' })
+      return fetcher(url)
+    }
+    expect((await publishedPractice(job, env)).publishedSourceSha).toBe(newer)
     catalog.assignments[1].drills[0].sets = 4
     await expect(publishedPractice(job, env)).rejects.toThrow(/differs/)
   })
@@ -335,7 +344,7 @@ describe('practice publishing trust boundaries', () => {
       created_at: issue.updated_at,
     }
     const env = {
-      COACH_GITHUB_REPOSITORY: 'dafepro/openGym',
+      COACH_GITHUB_REPOSITORY: 'dafepro/touchpoint-training',
       TEST_FETCH: async (url) =>
         Response.json(url.includes('/events?') ? [event] : issue),
     }
@@ -362,4 +371,39 @@ it('recipient drafts normalize, deduplicate and never silently discard invalid b
   expect(() =>
     parseRecipients(Array.from({ length: 21 }, (_, i) => `${i}@example.org`)),
   ).toThrow()
+})
+
+
+it('reads only standalone source links and allows only exact SHA comparisons through the repository guard', async () => {
+  const sha = 'a'.repeat(40)
+  expect(deployedSourceSha(sourceNotice(sha))).toBe(sha)
+  for (const source of [`https://github.com/dafepro/openGym/tree/${sha}/training`,
+    `https://github.com/dafepro/touchpoint-training/tree/${sha}/other`])
+    expect(deployedSourceSha(`<a href="${source}">Source</a>`)).toBeUndefined()
+  const env = { COACH_GITHUB_REPOSITORY: 'dafepro/touchpoint-training', TEST_FETCH: vi.fn() }
+  for (const path of ['/../other', '/%2e%2e/other', '/compare/main...main', `/compare/${sha}...${sha}/file`])
+    await expect(github(env, path)).rejects.toThrow('Invalid GitHub destination')
+  expect(env.TEST_FETCH).not.toHaveBeenCalled()
+})
+
+it('imports the new repository’s approved issue even when the old repository used that number', async () => {
+  const records = new Map([['issue:7', { id: 'old' }], ['job:old', { sourceIssueNumber: 7 }]])
+  const storage = {
+    get: async key => records.get(key),
+    list: async ({ prefix }) => new Map([...records].filter(([key]) => key.startsWith(prefix))),
+    put: async (key, value) => records.set(key, value),
+    transaction: async fn => fn(storage),
+  }
+  const repo = 'dafepro/touchpoint-training'
+  const issue = { number: 7, html_url: `https://github.com/${repo}/issues/7`, state: 'open', user: { id: REVIEWER_ID },
+    labels: [{ name: 'coach:approved' }], body: 'Review the issue format.', updated_at: '2026-11-06T00:00:00Z' }
+  const event = { event: 'labeled', label: { name: 'coach:approved' }, actor: issue.user, created_at: issue.updated_at }
+  const env = { COACH_GITHUB_REPOSITORY: repo, TEST_FETCH: async url =>
+    Response.json(url.includes('/events?') ? [event] : url.includes('/issues?') ? [issue] : issue) }
+  const queue = { ctx: { storage }, env }
+  await importApprovedIssue(queue, { owner: 'coach' })
+  await importApprovedIssue(queue, { owner: 'coach' })
+  const marker = records.get(`issue:${repo}:7`)
+  expect(records.get(`job:${marker.id}`)).toMatchObject({ sourceRepository: repo, sourceIssueNumber: 7, issueUrl: issue.html_url })
+  expect(records.size).toBe(4)
 })

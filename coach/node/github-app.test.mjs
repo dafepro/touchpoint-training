@@ -37,7 +37,7 @@ test('publisher mints a repository-scoped short-lived token, coalesces requests 
       assert.equal(claims.iss, '123')
       assert.equal(claims.exp - claims.iat, 600)
       const scope = JSON.parse(options.body)
-      assert.deepEqual(scope.repositories, ['openGym'])
+      assert.deepEqual(scope.repositories, ['touchpoint-training'])
       assert.deepEqual(scope.permissions, {
         contents: 'write',
         pull_requests: 'write',

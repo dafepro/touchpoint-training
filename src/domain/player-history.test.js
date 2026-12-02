@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { sessionOriginLabel, localDay, newestSessions, playerHistory, sessionPracticeTime } from './player-history.js'
+import { lastPracticeActual, sessionOriginLabel, localDay, newestSessions, playerHistory, sessionPracticeTime } from './player-history.js'
 const now = new Date(2026, 9, 30, 12).getTime()
 const row = values => ({ drillId: 'control', mode: 'practice', status: 'done', ...values })
 const session = values => ({ id: 'session', status: 'completed', startedAt: now - 3600000, endedAt: now, rows: [], assignment: { drills: [{ id: 'control', metadata: { version: 1, registryVersion: 1, tags: ['futbol:control', 'futbol:ball-control', 'futbol:weak-foot'] } }] }, ...values })
@@ -55,5 +55,38 @@ describe('player history evidence', () => {
     const records = [session({ id: 'old', endedAt: 10 }), session({ id: 'new', endedAt: 30 }), session({ id: 'active', status: 'active', startedAt: 1, endedAt: null })]
     expect(newestSessions(records).map(item => item.id)).toEqual(['active', 'new', 'old'])
     expect(records[0].id).toBe('old')
+  })
+})
+
+describe('last practice in the drill readout', () => {
+  const drill = { id: 'new-occurrence', title: 'Sole rolls', instructions: 'Roll across the sole.', media: { id: 'rolls' }, mode: 'reps' }
+  const active = { id: 'current', startedAt: now }
+  const left = { setNumber: 1, side: 'left' }
+  const previous = (actual, extra = {}) => session({
+    id: 'previous', endedAt: now - 1000,
+    assignment: { drills: [{ ...drill, id: 'old-occurrence' }] },
+    rows: [{ drillId: 'old-occurrence', ...left, status: 'done', mode: 'reps', actual, target: 15 }],
+    ...extra
+  })
+  it('shows the measured same-set, same-foot result across copies, including partial sessions', () => {
+    const older = previous(14, { id: 'older', endedAt: now - 2000 })
+    const latest = previous(12, { status: 'partial' })
+    const records = [older, previous(100, { id: 'current' }), latest, previous(90, { endedAt: now + 2000 })]
+    expect(lastPracticeActual(records, drill, left, active)).toBe(12)
+    expect(lastPracticeActual(records, drill, { ...left, side: 'right' }, active)).toBeNull()
+    expect(lastPracticeActual(records, drill, { ...left, setNumber: 2 }, active)).toBeNull()
+    expect(lastPracticeActual(records, { ...drill, mode: 'time' }, left, active)).toBeNull()
+    expect(lastPracticeActual(records, { ...drill, instructions: 'Use a different movement.' }, left, active)).toBeNull()
+  })
+  it('uses recorded practice seconds, preserves an actual zero and omits older unmeasured rows', () => {
+    const timed = { ...drill, mode: 'practice' }
+    const record = previous(null)
+    record.assignment.drills[0].mode = 'practice'
+    record.rows[0].mode = 'practice'
+    expect(lastPracticeActual([record], timed, left, active)).toBeNull()
+    record.rows[0].practiceSeconds = 0
+    expect(lastPracticeActual([record], timed, left, active)).toBe(0)
+    record.rows[0].practiceSeconds = 22.25
+    expect(lastPracticeActual([record], timed, left, active)).toBe(22.25)
   })
 })

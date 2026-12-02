@@ -1,7 +1,6 @@
 import { test, expect, assignedTitle, firstTitle, repsTitle } from './fixtures.js'
 
-// Observe real rendered CSS on animation frames. No clock mocking, frozen
-// animations, fixed sleeps or programmatic clicks: the user controls drive it.
+// Sample real frames for persistent landmarks, hit safety and snapshot cleanup.
 async function observeMotion(page) {
   await page.evaluate(() => {
     const originalNav = document.querySelector('[aria-label="Main navigation"]')
@@ -9,7 +8,7 @@ async function observeMotion(page) {
     const frames = []
     let running = true, frame
     const translation = style => style.transform === 'none' ? 0 : new DOMMatrixReadOnly(style.transform).m42
-    const sample = () => {
+    const readFrame = () => {
       const nav = document.querySelector('[aria-label="Main navigation"]')
       const dock = document.querySelector('.qt-workout-controls:not([data-motion-snapshot])')
       const card = document.querySelector('#training-main .qt-drill-card')
@@ -34,8 +33,12 @@ async function observeMotion(page) {
         mainStable: mainStyle.transform === 'none' && (mainStyle.translate === 'none' || (parseFloat(mainStyle.translate) || 0) === 0),
         snapshots,
       })
+    }
+    const sample = () => {
+      readFrame()
       if (running) frame = requestAnimationFrame(sample)
     }
+    window.__sampleMotionFrame = readFrame
     sample()
     window.__playbookMotionProbe = () => { running = false; cancelAnimationFrame(frame); sample(); return frames }
   })
@@ -49,6 +52,68 @@ async function finishObservation(page, testInfo, name) {
   return frames
 }
 
+// A software compositor can finish a short transition between animation frames.
+// At the state change, seek the actual CSS transitions on their shared timeline,
+// measure layout and opacity in the browser, then resume normal playback.
+async function observeCssMotion(locator, attribute, drillCards = false) {
+  await locator.evaluate((element, { attribute, drillCards }) => {
+    element.getBoundingClientRect()
+    window.__motionSamples = new Promise((resolve, reject) => {
+      const observer = new MutationObserver(() => {
+        observer.disconnect()
+        try {
+          const animations = drillCards
+            ? [...document.querySelectorAll('.qt-drill-card.qt-content-enter, .qt-drill-card.qt-content-exit')]
+              .flatMap(card => card.getAnimations())
+              .filter(animation => animation.animationName)
+            : element.getAnimations().filter(animation => typeof animation.transitionProperty === 'string')
+          const previousTimes = animations.map(animation => animation.currentTime)
+          const duration = Math.max(0, ...animations.map(animation => animation.effect.getComputedTiming().endTime))
+          const samples = []
+          try {
+            for (const animation of animations) animation.pause()
+            for (const fraction of [0, 0.15, 0.4, 0.7, 1]) {
+              for (const animation of animations) animation.currentTime = duration * fraction
+              if (drillCards) window.__sampleMotionFrame()
+              else samples.push({ height: element.getBoundingClientRect().height, opacity: Number(getComputedStyle(element).opacity) })
+            }
+          } finally {
+            animations.forEach((animation, index) => {
+              animation.currentTime = previousTimes[index] ?? 0
+              animation.play()
+            })
+          }
+          resolve({ properties: animations.map(animation => animation.transitionProperty || animation.animationName), samples })
+        } catch (error) {
+          reject(error)
+        }
+      })
+      observer.observe(element, { attributes: true, attributeFilter: [attribute] })
+    })
+  }, { attribute, drillCards })
+}
+
+async function verifyTransition(page, testInfo, name, opening, reduced, sizeProperty) {
+  const result = await page.evaluate(() => window.__motionSamples)
+  await testInfo.attach(name, { body: JSON.stringify(result), contentType: 'application/json' })
+  if (reduced) {
+    expect(result.properties).toEqual([])
+    return
+  }
+  expect(result.properties).toEqual(expect.arrayContaining(['opacity', sizeProperty]))
+  const { samples } = result
+  const ordered = opening ? samples : [...samples].reverse()
+  expect(ordered[0].opacity).toBeCloseTo(0, 2)
+  expect(ordered.at(-1).opacity).toBeCloseTo(1, 2)
+  expect(ordered[0].height).toBeLessThan(1)
+  expect(ordered.at(-1).height).toBeGreaterThan(10)
+  for (const property of ['opacity', 'height']) {
+    const values = ordered.map(sample => sample[property])
+    expect(values, `${property} changes in the requested direction`).toEqual([...values].sort((a, b) => a - b))
+    expect(values.some(value => value > values[0] && value < values.at(-1)), `${property} interpolates between endpoints`).toBe(true)
+  }
+}
+
 async function expectMotionCleaned(page) {
   await expect(page.locator('[data-motion-snapshot]')).toHaveCount(0)
   await expect(page.locator('.qt-content-enter, .qt-dock-enter')).toHaveCount(0)
@@ -59,7 +124,9 @@ test('header fades and collapses for active work, then restores profile access',
   const nav = page.locator('[aria-label="Main navigation"]')
   await expect(nav).toHaveCSS('visibility', 'visible')
   await observeMotion(page)
+  await observeCssMotion(nav, 'data-visible')
   await page.getByRole('button', { name: 'Start practice', exact: true }).click()
+  await verifyTransition(page, testInfo, 'header-collapse', false, reduced, 'max-height')
   await expect(page.getByRole('heading', { name: firstTitle, exact: true })).toBeVisible()
   await expect(nav).toHaveCSS('visibility', 'hidden')
   await expectMotionCleaned(page)
@@ -68,14 +135,12 @@ test('header fades and collapses for active work, then restores profile access',
   expect(exit.at(-1).navHeight).toBe(0)
   if (reduced) {
     expect(exit.every(frame => frame.navTransition.split(',').every(value=>value.trim()==='0s') && !frame.snapshots.length)).toBe(true)
-  } else {
-    // The destination includes the clearance below the bar, not just its height.
-    // Fast easing can traverse the height before the first sampled WebKit frame.
-    expect(exit.some(frame => frame.navOpacity > 0 && frame.navOpacity < 1), 'Header fades before hiding').toBe(true)
   }
 
   await observeMotion(page)
+  await observeCssMotion(nav, 'data-visible')
   await page.getByRole('button', { name: 'Back to practice, keeping your progress', exact: true }).click()
+  await verifyTransition(page, testInfo, 'header-expand', true, reduced, 'max-height')
   await expect(page.getByRole('heading', { name: assignedTitle, exact: true })).toBeVisible()
   await expect(nav).toHaveCSS('visibility', 'visible')
   await expect(nav).toHaveCSS('opacity','1')
@@ -84,8 +149,6 @@ test('header fades and collapses for active work, then restores profile access',
   expect(entry.at(-1)).toMatchObject({ navState: 'true', navInert: false, navY: 0 })
   if (reduced) {
     expect(entry.every(frame => frame.navTransition.split(',').every(value=>value.trim()==='0s') && !frame.snapshots.length)).toBe(true)
-  } else {
-    expect(entry.some(frame => frame.navState === 'true' && frame.navOpacity > 0 && frame.navOpacity < 1), 'Header fades in through intermediate frames').toBe(true)
   }
   await nav.getByRole('button', { name: 'Me', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Me', exact: true })).toBeVisible()
@@ -104,7 +167,10 @@ test('forward and backward drill transitions overlap continuously and clean up w
   ]
   for (const journey of journeys) {
     await observeMotion(page)
+    await observeCssMotion(page.locator('html'), 'data-motion', true)
     await page.getByRole('button', { name: journey.action, exact: true }).click()
+    const { properties } = await page.evaluate(() => window.__motionSamples)
+    expect(properties.sort()).toEqual(reduced ? [] : ['qt-content-enter', 'qt-content-exit'])
     await expect(page.getByRole('heading', { name: journey.title, exact: true })).toBeVisible()
     await expectMotionCleaned(page)
     const frames = await finishObservation(page, testInfo, `drill-${journey.direction}-frames`)
@@ -155,18 +221,18 @@ test('repeat controls expand and collapse without remounting or blinking the vid
     }
     sample();window.__repeatMotion=()=>{active=false;cancelAnimationFrame(frame);sample();return frames}
   })
+  const reveal = dialog.locator('.qt-loop-reveal')
+  await observeCssMotion(reveal, 'data-open')
   await dialog.getByRole('button',{name:'Repeat section',exact:true}).click()
+  await verifyTransition(page, testInfo, 'repeat-expand', true, reduced, 'grid-template-rows')
   await settle()
   await expect(dialog.getByRole('slider',{name:'Repeat start',exact:true})).toBeVisible()
+  await observeCssMotion(reveal, 'data-open')
   await dialog.getByRole('button',{name:'Repeat section',exact:true}).click()
+  await verifyTransition(page, testInfo, 'repeat-collapse', false, reduced, 'grid-template-rows')
   await settle()
   const frames=await page.evaluate(()=>window.__repeatMotion())
   await testInfo.attach('repeat-open-close-frames',{body:JSON.stringify(frames),contentType:'application/json'})
   expect(frames.every(frame=>frame.same && frame.width>40 && frame.height>40 && frame.opacity===1 && frame.visibility==='visible')).toBe(true)
   expect(frames.at(-1)).toMatchObject({open:'false',detailHeight:0,inert:true})
-  if(!reduced){
-    const max=Math.max(...frames.map(frame=>frame.detailHeight))
-    expect(frames.some(frame=>frame.open==='true' && frame.detailHeight>1 && frame.detailHeight<max-1)).toBe(true)
-    expect(frames.some(frame=>frame.open==='false' && frame.detailHeight>1 && frame.detailHeight<max-1)).toBe(true)
-  }
 })

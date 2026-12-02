@@ -508,13 +508,24 @@ describe('Playbook connected React flows with durable local storage', () => {
   it('records the explicitly logged target once and preserves the next set for a partial count', async () => {
     const plan = structuredClone(catalog)
     Object.assign(plan.assignments[0].drills[0], { mode: 'reps', reps: 15, sets: 2, restSec: 30 })
+    const barrier = saveBarrier()
     await load(plan)
     await user.click(button('Start practice'))
     const log = await screen.findByRole('button', { name: 'Log 15 reps' })
     await act(async () => { fireEvent.click(log); fireEvent.click(log) })
     await waitFor(async () => expect((await state()).activeSession?.rows.map(row => row.actual)).toEqual([15, null]))
-    await user.click(button('Start set 2'))
-    await user.click(button('Add one repetition'))
+    await waitFor(() => expect(button('Start set 2').disabled).toBe(false))
+    barrier.arm()
+    try {
+      await user.click(button('Start set 2'))
+      await barrier.started
+      expect(button('Start set 2').disabled).toBe(true)
+      expect(screen.queryByRole('button', { name: 'Add one repetition' })).toBeNull()
+    } finally {
+      barrier.release()
+    }
+    await user.click(await screen.findByRole('button', { name: 'Add one repetition', exact: true }))
+    await waitFor(() => expect(button('Log 1 rep').disabled).toBe(false))
     await user.click(button('Log 1 rep'))
     await user.click(button('Record 1 rep'))
     await waitFor(async () => expect((await state()).sessions[0]?.rows.map(row => row.actual)).toEqual([15, 1]))

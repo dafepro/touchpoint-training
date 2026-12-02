@@ -25,6 +25,16 @@
 .pb-primary-links a[aria-current='page'] {
   background: #e1e6cf;
 }
+@media (min-width: 641px) {
+  .pb-header-nav {
+    container: practice-header / inline-size;
+  }
+  @container practice-header (max-width: 680px) {
+    .pb-primary-links a svg {
+      display: none;
+    }
+  }
+}
 .pb-header-actions .qt-organizer-link {
   display: inline-flex;
   align-items: center;

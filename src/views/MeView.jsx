@@ -87,5 +87,6 @@ export default function MeView({ sessions = [], onOpenSession, onResume, onResum
     {loading ? <LoadingState label="Loading your practice history" /> : <><PracticeTime days={stats.recentDays} onCalendar={() => setCalendarOpen(value => !value)} calendarOpen={calendarOpen} selectedDay={selectedDay} onSelectDay={chooseDay}/><Reveal open={calendarOpen} id="full-calendar"><ActivityCalendar stats={stats} selectedDay={selectedDay} onSelectDay={chooseDay} /></Reveal>{stats.skills.length > 0 && <SkillExposure stats={stats} />}</>}
     <HistoryView embedded onResumeSaved={onResumeSaved} sessions={visible} loading={loading} onOpenSession={onOpenSession} onResume={onResume} selectedDay={selectedDay} onClearDay={() => setSelectedDay(null)} />
     <HistoryStorage onExport={onExport} onRestore={onRestore} />
+    <p className="qt-me-caption">Inspired by <a href="https://github.com/dafepro/openGym/tree/codex/focused-workout-overlay">Uplift</a>, the openGym fork.</p>
   </div>
 }

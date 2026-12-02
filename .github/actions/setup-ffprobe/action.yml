@@ -1,0 +1,12 @@
+name: Set up the media inspection tool
+description: Use the runner's ffprobe or install the Ubuntu package needed by catalog tests
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        if ! command -v ffprobe >/dev/null; then
+          sudo apt-get -o Acquire::Retries=2 update
+          sudo apt-get -o Acquire::Retries=2 install --no-install-recommends -y ffmpeg
+        fi
+        ffprobe -v error -show_entries format=format_name -of default=nw=1 fixtures/media/playback-test.mp4

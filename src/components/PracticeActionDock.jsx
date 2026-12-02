@@ -11,6 +11,7 @@ import '../styles/playbook-workout.css'
 // work; navigating or pausing never grants completion of the target.
 export default function PracticeActionDock({
   fieldMode = false,
+  previousActual,
   onStandardDisplay,
   drill,
   drillIndex = 0,
@@ -187,6 +188,7 @@ export default function PracticeActionDock({
       className="qt-workout-controls"
       data-layout="playbook"
       data-field={fieldMode || undefined}
+      data-athletic={(!watch && !rest && !complete) || undefined}
       data-phase={phase}
       data-reps={recordingReps || undefined}
       data-target-met={(recordingReps && Number(actualValue) >= drill.reps) || undefined}
@@ -216,9 +218,16 @@ export default function PracticeActionDock({
       )}
       <div className="qt-control-top">
         <div className="qt-control-readout">
-          <p className="qt-control-caption" key={`${phase}-${paused}`}>
-            {fieldMode ? caption.replace(/ · (paused|ready)$/, '').replace('Rest paused', 'Rest time left') : caption}
-          </p>
+          <div className="qt-readout-heading">
+            <p className="qt-control-caption" key={`${phase}-${paused}`}>
+              {fieldMode ? caption.replace(/ · (paused|ready)$/, '').replace('Rest paused', 'Rest time left') : caption}
+            </p>
+            {!watch && !rest && !complete && !review && previousActual != null && (
+              <small className="qt-last-practice">Last practice · {drill.mode === 'reps'
+                ? `${previousActual} ${previousActual === 1 ? 'rep' : 'reps'}`
+                : formatClock(Math.floor(previousActual))}</small>
+            )}
+          </div>
           {counting ? (
             <div className="qt-count-stepper">
               <button

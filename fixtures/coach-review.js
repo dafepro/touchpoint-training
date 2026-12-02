@@ -1,5 +1,6 @@
 // Synthetic test data only; never part of the production catalog.
 export const reviewJob = {
+  sourceRepository: 'dafepro/touchpoint-training',
   id: '12345678-1234-4234-8234-123456789abc',
   owner: 'a'.repeat(64),
   headSha: 'd'.repeat(40),

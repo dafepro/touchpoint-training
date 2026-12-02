@@ -14,6 +14,10 @@ const canonical = (value) =>
         )
       : item,
   )
+export function deployedSourceSha(html) {
+  return /<a\s+href=["']https:\/\/github\.com\/dafepro\/touchpoint-training\/tree\/([a-f0-9]{40})["']/i.exec(html)?.[1]
+}
+
 export async function publishedPractice(job, env) {
   const fetcher = env.TEST_FETCH || fetch
   const response = await fetcher(`${env.APP_ORIGIN}/api/catalog`, {
@@ -39,10 +43,7 @@ export async function publishedPractice(job, env) {
   })
   if (!source.ok) return null
   const html = new TextDecoder().decode(await readLimited(source.body, 65536))
-  const liveSha =
-    /github\.com\/dafepro\/openGym\/tree\/([a-f0-9]{40})\/training/.exec(
-      html,
-    )?.[1]
+  const liveSha = deployedSourceSha(html)
   if (!liveSha || !/^[a-f0-9]{40}$/.test(job.mergeSha || '')) return null
   if (liveSha !== job.mergeSha) {
     const comparison = await github(

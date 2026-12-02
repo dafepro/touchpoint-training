@@ -3,9 +3,9 @@ import { deskApproved } from './desk-review.js'
 import { readLimited } from '../worker/http.js'
 import { appendPractice, assertAppendOnly, validateAdditions } from '../src/domain/public-practices.js'
 import { compilePractice, practicePRBody, similarPractices } from './compiler.js'
-export const REPOSITORY = 'dafepro/openGym'
-export const RELEASE_BRANCH = 'codex/quicktrack-training-release'
-export const PRACTICE_PATH = 'training/public/practice-additions.json'
+export const REPOSITORY = 'dafepro/touchpoint-training'
+export const RELEASE_BRANCH = 'main'
+export const PRACTICE_PATH = 'public/practice-additions.json'
 export const REVIEWER_ID = 313492551
 export const REQUIRED_CHECKS = [
   'Verify isolated training app',
@@ -17,7 +17,9 @@ export async function github(env, path, method = 'GET', data) {
   if (
     env.COACH_GITHUB_REPOSITORY !== REPOSITORY ||
     !path.startsWith('/') ||
-    path.includes('..') ||
+    path.startsWith('//') ||
+    path.includes('\\') ||
+    (decodeURIComponent(path.split('?')[0]).includes('..') && !/^\/compare\/[a-f0-9]{40}\.\.\.[a-f0-9]{40}$/.test(path)) ||
     path.includes('://')
   )
     throw new Error('Invalid GitHub destination')

@@ -34,7 +34,7 @@ export function installationTokenProvider(
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
-            repositories: ['openGym'],
+            repositories: ['touchpoint-training'],
             permissions: {
               contents: 'write',
               pull_requests: 'write',
