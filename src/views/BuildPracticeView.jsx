@@ -15,10 +15,9 @@ const skillLabel = tag => {
 }
 const sortedSkills = Object.keys(SKILL_REGISTRY).sort((a, b) => label(a).localeCompare(label(b)))
 const initialBrowse = { limit: 12, search: '', focus: '', setting: '', strategy: 'balanced', videoOnly: false, videoOrder: 'first' }
+const emptyDraft = { title: '', drills: [] }
 
-// This catalog is deliberately scoped to an open practice editor. It is never
-// presented as the whole-practice chooser or a sibling of saved practices.
-export default function BuildPracticeView({ draft, onChange, library, history = [], activeSession, browseState, onBrowseChange, onPreview, onSelect, onCustom, disabled = false }) {
+export default function BuildPracticeView({ draft = emptyDraft, onChange, library, history = [], activeSession, browseState, onBrowseChange, onPreview, onSelect, onStart, onCustom, disabled = false }) {
   const [localBrowse, setLocalBrowse] = useState(initialBrowse)
   const browse = { ...initialBrowse, ...(browseState || localBrowse) }
   const setBrowse = onBrowseChange || setLocalBrowse
@@ -31,10 +30,11 @@ export default function BuildPracticeView({ draft, onChange, library, history = 
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [announcement, setAnnouncement] = useState('')
   const searchInput = useRef(null)
+  const playableOnly = Boolean(onStart)
   const suggestions = useMemo(() => orderDrillsByVideo(rankTrainingDrills(library.map((drill, index) => ({ candidateId: `library-${index}`, drill })), {
     now: Date.now(), history, activeSession, strategy, plannedDrills: rankingDraft.current,
     requiredTags: focus ? [focus] : [], context: setting ? { setting } : {}
-  }).filter(({ drill }) => drillMatchesSearch(drill, search)), videoOnly ? 'only' : videoOrder), [videoOrder, videoOnly, library, history, activeSession, strategy, focus, setting, search])
+  }).filter(({ drill }) => (!playableOnly || drill.mode !== 'watch') && drillMatchesSearch(drill, search)), videoOnly ? 'only' : videoOrder), [videoOrder, videoOnly, library, history, activeSession, strategy, focus, setting, search, playableOnly])
   useEffect(() => field('limit')(12), [search, focus, setting, strategy, videoOrder, videoOnly])
   const reset = (clearSearch = false) => {
     rankingDraft.current = draft.drills
@@ -52,7 +52,7 @@ export default function BuildPracticeView({ draft, onChange, library, history = 
   }
   const filterCount = Number(!!focus) + Number(!!setting) + Number(videoOnly)
   return <div className="qt-view qt-builder qt-selection pb-drill-picker">
-    <div className="pb-picker-context"><span>{onSelect ? 'Choose a replacement drill' : `Adding to ${draft.title || 'your practice'}`}</span>{onCustom && <Button variant="text" icon="plus" disabled={disabled} onClick={onCustom}>My own drill</Button>}</div>
+    {!onStart && <div className="pb-picker-context"><span>{onSelect ? 'Choose a replacement drill' : `Adding to ${draft.title || 'your practice'}`}</span>{onCustom && <Button variant="text" icon="plus" disabled={disabled} onClick={onCustom}>My own drill</Button>}</div>}
     <section className="qt-selection-library" aria-label="Drill library">
       <div className="qt-search-row">
         <label className="qt-practice-search">
@@ -90,7 +90,33 @@ export default function BuildPracticeView({ draft, onChange, library, history = 
       <div className="qt-selection-rows">{suggestions.slice(0, limit).map(({ candidateId, drill }, index) => {
         const selectedDrill = draft.drills.find(item => drillSelectionKey(item) === drillSelectionKey(drill))
         const selected = !!selectedDrill, video = hasDemonstration(drill), shown = selectedDrill || drill
-        return <article className="qt-selection-row" data-selected={!onSelect && selected} key={candidateId}><button className="qt-selection-preview" type="button" aria-label={`Preview ${drill.title}`} onClick={() => onPreview?.(shown, index)}><span className={`qt-selection-glyph${video ? ' has-video' : ''}`}><Icon name={video ? 'video' : 'ball'} size={20}/></span><span className="qt-selection-copy"><strong>{drill.title}</strong><small>{drillSetup(shown)}</small>{video && <em>Video demonstration</em>}</span></button><button type="button" className="qt-select-drill" disabled={disabled || (!onSelect && !selected && draft.drills.length >= 100)} aria-pressed={onSelect ? undefined : selected} onClick={() => choose(drill)} aria-label={`${onSelect ? 'Choose' : selected ? 'Remove' : 'Add'} ${drill.title}`}><span className="qt-select-plus"><Icon name={onSelect ? 'arrow' : 'plus'} size={20}/></span><span className="qt-select-check"><Icon name="check" size={20}/></span></button></article>
+        return (
+          <article className="qt-selection-row" data-selected={!onSelect && selected} key={candidateId}>
+            <button className="qt-selection-preview" type="button" aria-haspopup="dialog"
+              aria-label={`Preview ${drill.title}`} onClick={() => onPreview?.(shown, index)}>
+              <span className={`qt-selection-glyph${video ? ' has-video' : ''}`}>
+                <Icon name={video ? 'video' : 'ball'} size={20}/>
+              </span>
+              <span className="qt-selection-copy">
+                <strong>{drill.title}</strong><small>{drillSetup(shown)}</small>
+                {video && <em>Video demonstration</em>}
+              </span>
+            </button>
+            {onStart ? (
+              <button className="pb-start-library-drill" type="button" disabled={disabled}
+                aria-label={`Start ${drill.title}`} onClick={() => onStart(drill)}>
+                Start <Icon name="arrow" size={14}/>
+              </button>
+            ) : (
+              <button type="button" className="qt-select-drill" disabled={disabled || (!onSelect && !selected && draft.drills.length >= 100)}
+                aria-pressed={onSelect ? undefined : selected} onClick={() => choose(drill)}
+                aria-label={`${onSelect ? 'Choose' : selected ? 'Remove' : 'Add'} ${drill.title}`}>
+                <span className="qt-select-plus"><Icon name={onSelect ? 'arrow' : 'plus'} size={20}/></span>
+                <span className="qt-select-check"><Icon name="check" size={20}/></span>
+              </button>
+            )}
+          </article>
+        )
       })}</div>
       {suggestions.length > limit && <Button variant="secondary" className="qt-more-drills" onClick={() => field('limit')(limit + 12)}>Show more · {suggestions.length - limit} remaining</Button>}
       {!suggestions.length && <EmptyState title="No matching drills" action="Show all drills" onAction={() => { reset(true); searchInput.current?.focus({ preventScroll: true }) }}>Try a different skill or search.</EmptyState>}

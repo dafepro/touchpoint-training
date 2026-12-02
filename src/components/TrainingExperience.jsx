@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import DrillDemonstration from './DrillDemonstration.jsx'
 import MyPracticesView from '../views/MyPracticesView.jsx'
+import PracticeFinder from './PracticeFinder.jsx'
 import RandomPracticeView from '../views/RandomPracticeView.jsx'
 import OwnDrillView, { initialOwnDrill } from '../views/OwnDrillView.jsx'
 import {
@@ -344,7 +345,7 @@ function TrainingExperienceView({
     setDialog(null)
     navigate('build')
   }
-  const startOwn = (drill) =>
+  const startSingleDrill = (drill) =>
     begin(
       createPractice(drill.title, [drill], {
         id: `practice-${crypto.randomUUID()}`,
@@ -399,7 +400,7 @@ function TrainingExperienceView({
     setCustomLibrary({ ...saved, error: null, ready: true })
     setOwnDraft(initialOwnDrill)
     setOwnEditingId(null)
-    if (intent === 'start') await startOwn(drill)
+    if (intent === 'start') await startSingleDrill(drill)
     else if (intent === 'add') addOwnToPractice(drill)
     else if (intent === 'update') setMessage(`“${drill.title}” updated.`)
     else {
@@ -640,6 +641,13 @@ function TrainingExperienceView({
     : ''
 
   if (suspended) return accessPanel
+  const practiceFinder = (
+    <PracticeFinder
+      onMix={() => openWorkspace('random')}
+      onBrowse={() => openWorkspace('drills')}
+      disabled={readOnly || starting}
+    />
+  )
   return (
     <div>
       <TrainingShell
@@ -704,7 +712,6 @@ function TrainingExperienceView({
                   onImport={() => setDialog({ type: 'import-practice' })}
                   onShare={share}
                   onStar={starPractice}
-                  onRandom={() => openWorkspace('random')}
                   onOwnDrill={() => openOwn(false)}
                   onOpenDrill={previewDrill}
                   onWatchDrill={watchDrill}
@@ -712,6 +719,7 @@ function TrainingExperienceView({
                   featured={
                     <AssignmentsView
                       embedded
+                      alternative={practiceFinder}
                       sessions={progress.sessions}
                       activeSession={active}
                       onResume={resumePractice}
@@ -720,6 +728,7 @@ function TrainingExperienceView({
                       fallback={
                         <TodayView
                           compact
+                          alternative={practiceFinder}
                           onStar={() => starPractice(currentAssignment)}
                           starred={isStarred(currentAssignment)}
                           assignment={currentAssignment}
@@ -804,7 +813,7 @@ function TrainingExperienceView({
                     onStart={begin}
                     onAdapt={adaptPractice}
                     onNew={newPractice}
-                    onRandom={() => openWorkspace('random')}
+                    featured={practiceFinder}
                     onOwnDrill={() => openOwn(false)}
                     onOpenDrill={previewDrill}
                     onWatchDrill={watchDrill}
@@ -880,6 +889,19 @@ function TrainingExperienceView({
                     </div>
                   </>
                 )}
+                {workspace === 'drills' && (
+                  <>
+                    <header className="pb-view-heading"><h1>Browse drills</h1></header>
+                    <BuildPracticeView
+                      library={library}
+                      history={progress.sessions}
+                      activeSession={active}
+                      onPreview={previewDrill}
+                      onStart={startSingleDrill}
+                      disabled={readOnly || starting}
+                    />
+                  </>
+                )}
                 {workspace === 'random' && (
                   <>
                     <header className="pb-view-heading">
@@ -920,7 +942,7 @@ function TrainingExperienceView({
                         setDialog({ type: 'delete-own' })
                       }}
                       onSubmit={saveOwn}
-                      onStartSaved={startOwn}
+                      onStartSaved={startSingleDrill}
                       onAddSaved={addOwnToPractice}
                       adding={ownAdding}
                       disabled={readOnly || saving || starting || ownDeletePending || !customLibrary.ready}
@@ -1193,6 +1215,10 @@ function TrainingExperienceView({
               </>
             ) : dialog.type === 'pick-drills' ? (
               <Button onClick={close}>Done · {countLabel(draft.drills.length, 'drill')} in practice</Button>
+            ) : dialog.type === 'drill' && route === 'build' && workspace === 'drills' ? (
+              <Button icon="play" disabled={readOnly || starting} onClick={() => startSingleDrill(dialog.drill)}>
+                Start this drill
+              </Button>
             ) : dialog.type === 'drill' && dialog.returnTo ? (
               <Button variant="secondary" onClick={() => setDialog(dialog.returnTo)}>
                 Back to drill choices
