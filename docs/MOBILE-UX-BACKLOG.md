@@ -13,6 +13,10 @@ Two independent mobile walkthroughs on December 1, 2026 followed a featured prac
 | 7 | Implemented on branch · ready for review | Label practice creation and make all drill filters discoverable. Keep search, With video, add buttons and the running count. | A player can find Agility and With video, add a drill and preview the resulting practice on a narrow phone. |
 | 8 | Implemented on branch · ready for review | Put the coach request's current action first. | Review practice leads during review, progress leads during publishing, and Text practice or Copy link leads when ready. Technical details and alert preferences are secondary. |
 | 9 | Implemented on branch · ready for review | Surface the prescribed cooldown between the final set and the saved recap. | Agility foundations offers its easy two-minute finish, with a skip action. Practices without a prescribed cooldown can finish immediately. |
+| 10 | Open | Give a player who wants something different a visible way to find a practice from Home. | At 390 × 844, a new player can see a clearly labeled alternative alongside the featured Start action. From there they can get a playable mix or browse individual drills by skill without naming a draft. With a coach assignment or active session, Start or Resume stays primary. |
+| 11 | Open | Show the movement for library drills as soon as the player starts work. | In a suggested or self-built practice, Easy touches shows walking with the ball and turning before the edge. Choose a touch sequence shows the four inside touches, sole roll and short dribble. Check the library for empty cues and review setup-first cues against the authored directions. Keep essential side, hold and order visible. Opening and closing the full guide preserves the timer. |
+| 12 | Open | Let players choose a focus and judge whether a suggested mix fits their time. | Leave one-tap Surprise me available. A player can optionally request ball control, see whether the proposed drills cover it, and read a duration beside Start. Include known rest. Use a lower bound or “Self-paced” for unmeasured work. When the focus and setup have no match, show which choice the player can change. |
+| 13 | Open | Let players change one drill in a suggested mix and keep a mix they like. | From a three-drill preview, swap one drill while the other two retain their order and targets. Show when there is no compatible replacement. Save the mix before starting it. On a later visit, a player can distinguish two saved mixes by their focus or drill names and reopen the exact saved lineup. |
 
 ## Item 1 verification
 
@@ -61,6 +65,14 @@ Two independent 390 × 844 walkthroughs covered Agility foundations as a new pla
 The practice note and full drill guide now open on request. Work shows the immediate movement and any prescribed numeric hold or pause in the directions. Rest keeps the upcoming drill, dose and countdown visible. A player can log the full rep target in one tap from zero. Entering a partial count shows the amount on the log button and asks for confirmation. The counter buttons keep their positions. The second walkthrough identified the two-second hold and the shifting decrement control, which were corrected and checked on the real practice.
 
 The reviewer recorded five full sets and six partial sets and saw “11 / 11 sets recorded.” Item 6 tracks the recap correction, including the label for timed work. Item 9 tracks the missing two-minute finish.
+
+## Choosing a different practice · December 2, 2026
+
+Two Astra reviewers independently used the local review branch in fresh, signed-out phone browsers with a copy of the practice catalog. Both found the featured time, gear and space easy to scan. Both scrolled past the featured card and an empty playbook to reach Surprise me. One found the 83-drill library through Create practice → Add drill. A separate 390 × 844 check placed the featured Start button at y=460 and Surprise me at y=978. Item 10 keeps the featured hierarchy and brings the alternative into reach.
+
+Once inside the mix, both reviewers could read the numbered drills and their prescriptions, but neither could see the session duration before Start. In active play, one reviewer opened the guide twice to learn the movement. The timer paused correctly. A catalog check found 32 of 83 playable drills produced neither a movement cue nor a focus cue for the active card. Those drills still have written instructions in the guide. Item 11 extends the earlier cue work to the reusable library.
+
+Items 12 and 13 include proposed features. In a separate walkthrough, two different shuffles both displayed “Your soccer mix” and “3 drills.” After saving a session, Recent used the same generic description. The existing ranking already accepts a skill focus, and the featured card already summarizes duration. Use those capabilities to help a player make a choice, then make it easy to keep the version they enjoyed.
 
 ## Visual checks across the backlog
 
