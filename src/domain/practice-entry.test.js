@@ -110,3 +110,43 @@ describe('the prescribed warm-up checkpoint', () => {
     expect(getSessionView(session, 3500).warmup.elapsedSec).toBe(6.5)
   })
 })
+
+describe('cooldown after the last recorded set', () => {
+  const assignment = plan({ mode: 'reps', reps: 3, sets: 1, instructions: 'After the final set, walk easily for 2 minutes.' })
+  const start = () => createStartedSession(assignment, { id: 'cooldown-attempt', now: 1000 })
+  const finishSet = (actual = 3) => act(start(), 'DONE', 2000, { actual })
+
+  it('waits for Start, pauses through reload, rebases the clock and waits at zero for Save', async () => {
+    let session = finishSet()
+    expect(session.phase).toBe('cooldown')
+    expect(getSessionView(session, 19000).cooldown.elapsedSec).toBe(0)
+    session = act(session, 'START_COOLDOWN', 20000)
+    session = act(session, 'PAUSE_COOLDOWN', 27000)
+    const repository = createTrainingRepository({ indexedDB, name: 'cooldown-roundtrip' })
+    await repository.save({ ...await repository.load(), activeSession: session })
+    session = parseProgressExport(exportProgress(await repository.load(), { now: 31000 })).activeSession
+    expect(getSessionView(session, 40000).cooldown.elapsedSec).toBe(7)
+    session = act(session, 'START_COOLDOWN', 42000)
+    session = act(session, 'CLOCK_CHANGE', 12000, { previousNow: 45000, clockShiftMs: -33000, clockRevision: 0 })
+    expect(getSessionView(session, 13000).cooldown.elapsedSec).toBe(11)
+    expect(getSessionView(session, 140000).cooldown.elapsedSec).toBe(120)
+    expect(act(session, 'TICK', 140000).status).toBe('active')
+    session = act(session, 'FINISH', 141000)
+    expect(validateSession(session).cooldownSeconds).toBe(120)
+    expect(session.rows).toMatchObject([{ actual: 3, mode: 'reps' }])
+    await repository.close()
+  })
+
+  it('preserves partial sets, skipped cooldowns and early finishes separately', () => {
+    let session = finishSet(1)
+    const skipped = act(session, 'FINISH', 5000)
+    expect(validateSession(skipped)).toMatchObject({ cooldownSeconds: null, status: 'partial', rows: [{ actual: 1 }] })
+    expect(act(start(), 'FINISH', 1100)).not.toHaveProperty('cooldownSeconds')
+    session = act(session, 'START_COOLDOWN', 2200)
+    expect(validateSession(act(session, 'FINISH', 4700)).cooldownSeconds).toBe(2.5)
+    const undone = act(session, 'UNDO', 4900)
+    expect(validateSession(undone).phase).toBe('ready')
+    expect(undone).not.toHaveProperty('cooldown')
+    expect(() => validateSession({ ...session, rows: undone.rows })).toThrow()
+  })
+})

@@ -1,4 +1,4 @@
-import { coachTotalMinutes, prescribedWarmup } from '../domain/practice-timing.js'
+import { coachTotalMinutes, prescribedCooldown, prescribedWarmup } from '../domain/practice-timing.js'
 import { durationLabel } from '../domain/drill-selection.js'
 import Icon from './Icon.jsx'
 import { practicePreparation } from '../domain/practice-preparation.js'
@@ -18,10 +18,11 @@ function players(group) {
 
 export default function PracticePreparation({ practice, compact = false }) {
   const info = practicePreparation(practice)
+  const cooldown = prescribedCooldown(practice)
   const warmup = prescribedWarmup(practice)
   const total = coachTotalMinutes(practice.note)
-  const knownSeconds = info.workSeconds + info.restSeconds + (warmup?.durationSec || 0)
-  const openEnded = info.openEnded || (warmup && warmup.durationSec === null)
+  const knownSeconds = info.workSeconds + info.restSeconds + (warmup?.durationSec || 0) + (cooldown?.durationSec || 0)
+  const openEnded = info.openEnded || warmup?.durationSec === null || cooldown?.durationSec === null
   let time = info.reviewOnly ? 'At your pace' : 'Self-paced'
   if (total && !info.reviewOnly) time = `Allow ${total} min`
   else if (!openEnded && knownSeconds > 0) time = `About ${minutes(knownSeconds)} + setup`

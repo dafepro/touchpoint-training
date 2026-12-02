@@ -267,8 +267,8 @@ export default function useTrainingController({ databaseName, suspended = false 
       if (!session || session.id !== sessionId) return state
       const row = session.rows.find((item) => item.id === session.currentRowId)
       const type =
-        session.phase === 'warmup' && session.warmup.startedAt === null
-          ? 'RESUME_WARMUP'
+        session.phase === 'warmup' && session.warmup.startedAt === null ? 'RESUME_WARMUP'
+          : session.phase === 'cooldown' && session.cooldown.begun && session.cooldown.startedAt === null ? 'START_COOLDOWN'
           : session.phase === 'rest' && session.timer?.paused
             ? 'RESUME_REST'
             : session.phase === 'working' && session.practiceTimer?.paused

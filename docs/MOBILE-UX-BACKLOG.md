@@ -12,7 +12,7 @@ Two independent mobile walkthroughs on December 1, 2026 followed a featured prac
 | 6 | Implemented on branch · ready for review | Make History show the actual session origin and recorded work. | Featured, assigned and self-made runs remain distinguishable. Partial runs show real counts or measured time and offer Resume. The recap distinguishes full and partial sets. Mixed rep and timed sessions label measured seconds as timed work. |
 | 7 | Implemented on branch · ready for review | Label practice creation and make all drill filters discoverable. Keep search, With video, add buttons and the running count. | A player can find Agility and With video, add a drill and preview the resulting practice on a narrow phone. |
 | 8 | Implemented on branch · ready for review | Put the coach request's current action first. | Review practice leads during review, progress leads during publishing, and Text practice or Copy link leads when ready. Technical details and alert preferences are secondary. |
-| 9 | Open | Surface the prescribed cooldown between the final set and the saved recap. | Agility foundations offers its easy two-minute finish, with a skip action. Practices without a prescribed cooldown can finish immediately. |
+| 9 | Implemented on branch · ready for review | Surface the prescribed cooldown between the final set and the saved recap. | Agility foundations offers its easy two-minute finish, with a skip action. Practices without a prescribed cooldown can finish immediately. |
 
 ## Item 1 verification
 
@@ -47,6 +47,12 @@ A player can open Create practice, select Agility and With video, add Pogos and 
 The request card leads with the action for its current state. A publishing coach can open Review practice, follow Build, Publish and Verify link after approval, and share once the service returns a live practice URL. A failed build or deployment exposes its run link. At delivery, Text practice leads for a saved phone recipient and Copy link leads otherwise. The original brief, private contacts, drill breakdown, and technical links sit in Request details. Browser alert preferences open from Alerts.
 
 Phone walkthroughs at 320 and 390 pixels used simulated requests and publication updates. Browser tests follow the same request through approval, a failed deployment, verification and sharing. They also exercise read-only review, revision retries, manual texting and a single ready notification.
+
+## Item 9 verification
+
+Agility foundations offers “Walk easily for 2 minutes” after the last Wall sits set. The player can start the timer, skip and save, or undo the last set. Back pauses a running cooldown. Resume returns to it, and reaching zero leaves Save practice available. The recap and History show cooldown time separately from measured work. Practices without a prescribed finish go straight to their recap.
+
+The 320- and 390-pixel walkthroughs used the real prescription and a locally seeded last set. Skipping and finishing early both preserved the 11 recorded sets, 105 reps and 3:15 of timed work. Mobile Chromium and WebKit tests also covered pause, reload, returning from Home, saving at zero, undo and the direct finish.
 
 ## Follow-up phone walkthrough
 

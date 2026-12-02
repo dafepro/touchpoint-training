@@ -537,6 +537,7 @@ function TrainingExperienceView({
       if (drill?.mode === 'practice' && !view.practicePaused) await send('PAUSE_PRACTICE')
       else if (drill?.mode === 'time') await send('STOP')
     } else if (view?.phase === 'warmup' && active.warmup.startedAt !== null) await send('PAUSE_WARMUP')
+    else if (view?.phase === 'cooldown' && active.cooldown.startedAt !== null) await send('PAUSE_COOLDOWN')
     else if (view?.phase === 'rest' && !active.timer?.paused) await send('PAUSE_REST')
     setRemovalError('')
     setDialog({ type: 'finish', session: active })
@@ -634,7 +635,7 @@ function TrainingExperienceView({
       view?.phase === 'working' && view.currentRow.mode === 'reps' ? { drillId, actual: Number(actual) } : { drillId }
     void recordWork('SELECT_DRILL', fields)
   }
-  const phaseAnnouncement = view?.phase === 'warmup' ? 'Warm-up before the first drill.' : view
+  const phaseAnnouncement = view?.phase === 'cooldown' ? 'All sets recorded. Cooldown is next.' : view?.phase === 'warmup' ? 'Warm-up before the first drill.' : view
     ? `${view.drill?.title || 'Practice'}: ${view.phase === 'review' ? 'Review elapsed set. Confirm completed work.' : view.phase === 'rest' ? (active.timer?.paused ? 'Rest paused.' : 'Rest started.') : view.phase === 'ready' ? (reviewOnly ? 'Ready to review this video.' : selfPaced ? 'Ready. Start the next drill when you are ready.' : 'Ready. Start the next set when you are ready.') : view.phase === 'complete' ? (reviewOnly ? 'All videos reviewed. Save your review.' : selfPaced ? 'All drills practiced. Finish to save the session.' : 'All sets recorded. Finish to save the session.') : selfPaced ? 'Drill started.' : 'Set started.'}`
     : ''
 
@@ -1011,6 +1012,9 @@ function TrainingExperienceView({
             )}
             {route === 'practice' && (
               <PracticeView
+                cooldown={visualView?.cooldown}
+                onStartCooldown={readOnly ? undefined : () => send('START_COOLDOWN')}
+                onPauseCooldown={readOnly ? undefined : () => send('PAUSE_COOLDOWN')}
                 warmup={visualView?.warmup}
                 handledWarmupCue={shown?.handledWarmupCue}
                 onPauseWarmup={readOnly ? undefined : () => send('PAUSE_WARMUP')}

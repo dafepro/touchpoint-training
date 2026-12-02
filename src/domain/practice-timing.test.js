@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { coachTotalMinutes, prescribedWarmup, remainingSetup } from './practice-timing.js'
+import { coachTotalMinutes, prescribedCooldown, prescribedWarmup, remainingSetup } from './practice-timing.js'
 
 const practice = (note, instructions, first = {}) => ({ note, drills: [{ title: 'Touches', mode: 'reps', instructions, ...first }] })
 
@@ -35,5 +35,22 @@ describe('timing in existing practice passes', () => {
     expect(prescribedWarmup(practice('Warm up for 4 minutes.', '', { mode: 'watch' }))).toBeNull()
     expect(prescribedWarmup(practice('Warm up for 4 minutes.', '', { title: 'Easy warm-up' }))).toBeNull()
     expect(prescribedWarmup(practice('Warm up if needed.', 'Setup: Use a ball.\nWarm up again between sets.'))).toBeNull()
+  })
+})
+
+describe('the prescribed finish', () => {
+  const overview = 'Allow about 20–25 minutes including rests and an easy 2-minute finish.'
+  it('pairs the coach’s finish with the final movement in an existing pass', () => {
+    const instruction = 'Focus: Steady position without breath-holding. After the final set, walk easily for 2 minutes.'
+    expect(prescribedCooldown(practice(overview, instruction))).toEqual({ cue: 'Walk easily for 2 minutes.', durationSec: 120 })
+    expect(prescribedCooldown(practice(overview, ''))?.durationSec).toBe(120)
+    expect(prescribedCooldown(practice('Finish with a gentle walk.', ''))).toEqual({ cue: 'Finish with a gentle walk.', durationSec: null })
+    expect(prescribedCooldown(practice('Cool down for 2–4 minutes.', ''))?.durationSec).toBeNull()
+  })
+  it('keeps recovery between sets, skills, optional notes and dedicated cooldown drills out of the finish', () => {
+    for (const note of ['Walk after each rep.', 'Finish with a shot.', 'Cool down if needed.', 'Cool down between sets.', 'Cooldown is optional.'])
+      expect(prescribedCooldown(practice(note, ''))).toBeNull()
+    expect(prescribedCooldown(practice(overview, '', { mode: 'watch' }))).toBeNull()
+    expect(prescribedCooldown(practice(overview, '', { title: 'Easy walk and reset' }))).toBeNull()
   })
 })

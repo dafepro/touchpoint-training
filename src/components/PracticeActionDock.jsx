@@ -16,6 +16,7 @@ export default function PracticeActionDock({
   drillIndex = 0,
   drillCount = 1,
   finalRow,
+  cooldownFollows,
   sets = [],
   currentSetIndex = 0,
   phase,
@@ -100,7 +101,7 @@ export default function PracticeActionDock({
   const lastDrill = drillIndex + 1 >= drillCount
   const lastSet = currentSetIndex >= Math.max(0, sets.length - 1)
   const finishesPractice = finalRow ?? (lastDrill && lastSet)
-  const workForwardLabel = free || lastSet ? (finishesPractice ? 'Finish practice' : 'Next drill') : 'Finish set'
+  const workForwardLabel = free || lastSet ? (cooldownFollows ? 'Finish drill' : finishesPractice ? 'Finish practice' : 'Next drill') : 'Finish set'
   const recordPausedTime = ready && paused && drill?.mode === 'time'
   const partialReps = recordingReps && Number(actualValue) < drill.reps
   const partialTime = drill?.mode === 'time' && (
@@ -386,7 +387,7 @@ export default function PracticeActionDock({
         >
           <p>{drill.title} · Set {row.setNumber || currentSetIndex + 1}</p>
           <p><strong>{amount} of {recordPausedTime ? formatClock(drill.durationSec) : `${drill.reps} reps`}</strong> completed.
-            {finishesPractice ? ' Recording this set finishes your practice.' : ''}</p>
+            {cooldownFollows ? ' Cooldown is next.' : finishesPractice ? ' Recording this set finishes your practice.' : ''}</p>
         </Dialog>
       )}
       <div className="qt-control-progress" aria-hidden="true">

@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import Icon from '../components/Icon.jsx'
 import DrillDemonstration from '../components/DrillDemonstration.jsx'
+import { prescribedCooldown } from '../domain/practice-timing.js'
+import PracticeCooldown from '../components/PracticeCooldown.jsx'
 import PracticeWarmup from '../components/PracticeWarmup.jsx'
 import PracticeDrillPicker from '../components/PracticeDrillPicker.jsx'
 import PracticeActionDock from '../components/PracticeActionDock.jsx'
@@ -22,6 +24,9 @@ import {
 } from '../components/ui.jsx'
 
 export default function PracticeView({
+  cooldown,
+  onStartCooldown,
+  onPauseCooldown,
   warmup,
   handledWarmupCue,
   onPauseWarmup,
@@ -87,7 +92,8 @@ export default function PracticeView({
     window.scrollTo({ top: 0, behavior: 'instant' })
   }, [demoKey])
   const pauseForHelp = () => {
-    if (phase === 'warmup' && warmup?.startedAt != null) onPauseWarmup?.()
+    if (phase === 'cooldown' && cooldown?.startedAt != null) onPauseCooldown?.()
+    else if (phase === 'warmup' && warmup?.startedAt != null) onPauseWarmup?.()
     else if (phase === 'working' && drill?.mode === 'time') onStop?.()
     else if (phase === 'working' && freeDrill && !practicePaused) onTogglePracticePause?.()
     else if (phase === 'rest' && !restPaused) onPauseRest?.()
@@ -161,6 +167,11 @@ export default function PracticeView({
           </Button>
         </div>
       </section>
+    )
+  if (phase === 'cooldown' && cooldown)
+    return (
+      <PracticeCooldown practice={assignment} cooldown={cooldown} disabled={disabled || !onPrimary}
+        onStart={onStartCooldown} onPause={onPauseCooldown} onSave={onPrimary} onBack={leaveDrill} onQuit={onFinish} onUndo={onUndo} />
     )
   if (!drill)
     return (
@@ -394,6 +405,7 @@ export default function PracticeView({
         drillIndex={drillIndex}
         drillCount={count}
         finalRow={finalRow}
+        cooldownFollows={finalRow && !!prescribedCooldown(assignment)}
         sets={sets}
         currentSetIndex={currentSetIndex}
         phase={phase}

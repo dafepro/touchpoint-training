@@ -1,13 +1,13 @@
 import { clone, quantity, requireId, validateAssignment } from './content.js'
 
-import { prescribedWarmup } from './practice-timing.js'
+import { prescribedCooldown, prescribedWarmup } from './practice-timing.js'
 
 const OBSERVED_GAP_MS = 2500
 export const sessionOrigins = Object.freeze({
   featured: 'Featured', assigned: 'Assigned', personal: 'Self-made', saved: 'Playbook',
   shared: 'Shared link', random: 'Surprise me', repeat: 'Repeat'
 })
-const phases = ['warmup', 'ready', 'working', 'review', 'rest', 'complete']
+const phases = ['warmup', 'ready', 'working', 'review', 'rest', 'cooldown', 'complete']
 const at = (value) => {
   if (!Number.isFinite(value) || value < 0) throw new Error('A valid timestamp is required')
   return value
@@ -19,8 +19,8 @@ const observedElapsed = (timer, now) =>
   Math.min(86400, elapsed(timer, timer.observed && now - timer.observedAt <= OBSERVED_GAP_MS ? now : timer.observedAt))
 const practiceElapsed = (timer, now) =>
   Math.min(86400, timer.elapsedBefore + (timer.paused ? 0 : Math.max(0, now - timer.startedAt) / 1000))
-const warmupElapsed = (warmup, now) => Math.min(warmup.durationSec ?? 86400,
-  warmup.elapsedSec + (warmup.startedAt === null ? 0 : Math.max(0, now - warmup.startedAt) / 1000))
+const intervalElapsed = (interval, now) => Math.min(interval.durationSec ?? 86400,
+  interval.elapsedSec + (interval.startedAt === null ? 0 : Math.max(0, now - interval.startedAt) / 1000))
 const checkpointPractice = (session, now) => {
   if (!session.practiceTimer) return
   const row = session.rows.find((row) => row.id === session.practiceTimer.ownerRowId)
@@ -90,6 +90,7 @@ export function createStartedSession(assignment, { id, now, commandId = `start-$
 export function resumeSavedSession(saved, now) {
   if (saved.status !== 'partial') throw new Error('Only partial sessions can be resumed.')
   const session = clone(saved)
+  delete session.cooldownSeconds
   const selectedDrill = current(session)?.drillId
   for (const row of session.rows) {
     if (row.status === 'done' && !row.prescriptionMet) row.status = 'stopped'
@@ -115,7 +116,13 @@ function record(session, row, actual, now) {
   session.lastActionAt = now
   const restSec = drillFor(session, row).restSec
   advance(session, row)
-  if (session.currentRowId && restSec > 0) {
+  if (!session.currentRowId) {
+    const cooldown = prescribedCooldown(session.assignment)
+    if (cooldown) {
+      session.phase = 'cooldown'
+      session.cooldown = { ...cooldown, elapsedSec: 0, startedAt: null, begun: false }
+    }
+  } else if (restSec > 0) {
     session.phase = 'rest'
     session.timer = {
       kind: 'rest',
@@ -161,6 +168,8 @@ export function reduceSession(original, command) {
       'SELECT_DRILL',
       'START_AFTER_REST',
       'START_AFTER_WARMUP',
+      'START_COOLDOWN',
+      'PAUSE_COOLDOWN',
       'PAUSE_WARMUP',
       'RESUME_WARMUP',
       'PAUSE_PRACTICE',
@@ -183,9 +192,20 @@ export function reduceSession(original, command) {
   const work = session.timer?.kind === 'work' ? session.timer : null
   let changed = true
   switch (command.type) {
+    case 'START_COOLDOWN':
+      if (session.phase !== 'cooldown' || session.cooldown.startedAt !== null ||
+          session.cooldown.elapsedSec === session.cooldown.durationSec) return original
+      session.cooldown.begun = true
+      session.cooldown.startedAt = now
+      break
+    case 'PAUSE_COOLDOWN':
+      if (session.phase !== 'cooldown' || session.cooldown.startedAt === null) return original
+      session.cooldown.elapsedSec = intervalElapsed(session.cooldown, now)
+      session.cooldown.startedAt = null
+      break
     case 'PAUSE_WARMUP':
       if (session.phase !== 'warmup' || session.warmup.startedAt === null) return original
-      session.warmup.elapsedSec = warmupElapsed(session.warmup, now)
+      session.warmup.elapsedSec = intervalElapsed(session.warmup, now)
       session.warmup.startedAt = null
       break
     case 'RESUME_WARMUP':
@@ -332,9 +352,10 @@ export function reduceSession(original, command) {
       )
         return original
       session.clockRevision = (session.clockRevision || 0) + 1
-      if (session.warmup?.startedAt != null) {
-        session.warmup.elapsedSec = warmupElapsed(session.warmup, command.previousNow)
-        session.warmup.startedAt = now
+      const interval = session.cooldown || session.warmup
+      if (interval?.startedAt != null) {
+        interval.elapsedSec = intervalElapsed(interval, command.previousNow)
+        interval.startedAt = now
       }
       if (session.practiceTimer) {
         session.practiceTimer.elapsedBefore = practiceElapsed(session.practiceTimer, command.previousNow)
@@ -424,6 +445,7 @@ export function reduceSession(original, command) {
     case 'UNDO':
       if (session.phase === 'working' || session.phase === 'review' || !session.lastCompletion) return original
       {
+        delete session.cooldown
         const previous = session.lastCompletion
         const index = session.rows.findIndex((item) => item.id === previous.rowId)
         session.rows[index] = clone(previous.before)
@@ -435,6 +457,10 @@ export function reduceSession(original, command) {
       break
     case 'FINISH':
       delete session.warmup
+      if (session.cooldown) {
+        session.cooldownSeconds = session.cooldown.begun ? intervalElapsed(session.cooldown, now) : null
+        delete session.cooldown
+      }
       checkpointPractice(session, now)
       if (work) {
         row.actual = observedElapsed(work, now)
@@ -468,6 +494,7 @@ export function getSessionView(session, now) {
         ? Math.max(0, timer.paused ? timer.remainingSec : (timer.deadline - now) / 1000)
         : null
   const types = {
+    cooldown: ['FINISH', 'Save practice'],
     warmup: ['START_AFTER_WARMUP', 'Start first drill'],
     ready:
       row?.mode === 'watch'
@@ -486,7 +513,8 @@ export function getSessionView(session, now) {
     drill,
     nextDrill: nextRow && drillFor(session, nextRow),
     currentRow: row || null,
-    warmup: session.warmup ? { ...session.warmup, elapsedSec: warmupElapsed(session.warmup, now) } : null,
+    cooldown: session.cooldown ? { ...session.cooldown, elapsedSec: intervalElapsed(session.cooldown, now) } : null,
+    warmup: session.warmup ? { ...session.warmup, elapsedSec: intervalElapsed(session.warmup, now) } : null,
     phase: session.phase,
     remainingSec,
     practiceSeconds: session.practiceTimer ? practiceElapsed(session.practiceTimer, now) : row?.practiceSeconds || 0,
@@ -551,6 +579,22 @@ export function validateSession(session) {
     throw new Error('Invalid session state')
   if (session.handledWarmupCue !== undefined && (typeof session.handledWarmupCue !== 'string' || session.handledWarmupCue.length > 2000))
     throw new Error('Invalid warm-up cue')
+  if (session.phase === 'cooldown' || session.cooldown != null) {
+    const timer = session.cooldown
+    const prescribed = prescribedCooldown(session.assignment)
+    if (session.phase !== 'cooldown' || session.status !== 'active' || !timer || !prescribed ||
+        timer.cue !== prescribed.cue || timer.durationSec !== prescribed.durationSec ||
+        session.rows.some(pending) || session.currentRowId !== null || session.timer || session.practiceTimer ||
+        typeof timer.begun !== 'boolean' || (!timer.begun && (timer.elapsedSec !== 0 || timer.startedAt !== null)))
+      throw new Error('Invalid practice cooldown')
+    if (timer.startedAt !== null) at(timer.startedAt)
+    quantity(timer.elapsedSec, 'Cooldown elapsed time', timer.durationSec ?? 86400)
+  }
+  if (session.cooldownSeconds !== undefined) {
+    const prescribed = prescribedCooldown(session.assignment)
+    if (!prescribed || session.status === 'active' || session.rows.some(pending)) throw new Error('Invalid cooldown result')
+    if (session.cooldownSeconds !== null) quantity(session.cooldownSeconds, 'Cooldown time', prescribed.durationSec ?? 86400)
+  }
   if (session.phase === 'warmup' || session.warmup != null) {
     const warmup = session.warmup
     if (session.phase !== 'warmup' || !warmup || session.status !== 'active' ||
@@ -585,7 +629,7 @@ export function validateSession(session) {
         ? !selected ||
           selected !== session.rows.find((row) => row.drillId === selected.drillId && pending(row)) ||
           session.phase === 'complete'
-        : session.currentRowId !== null || session.phase !== 'complete'
+        : session.currentRowId !== null || !['complete', 'cooldown'].includes(session.phase)
     )
       throw new Error('Active row and phase do not match unfinished work')
   }

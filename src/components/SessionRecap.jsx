@@ -5,7 +5,8 @@ export function RecordedWork({ session }) {
   const time = sessionPracticeTime(session)
   const reps = recordedReps(session.rows)
   const showTime = session.rows?.some(row => ['practice', 'time'].includes(row.mode))
-  if (!showTime && reps == null) return null
+  const cooldown = session.cooldownSeconds
+  if (!showTime && reps == null && cooldown === undefined) return null
   return (
     <div className="qt-recorded-work" aria-label="Recorded work">
       {showTime && (
@@ -15,6 +16,7 @@ export function RecordedWork({ session }) {
         </div>
       )}
       {reps != null && <div><strong>{reps}</strong><span>Reps recorded</span></div>}
+      {cooldown !== undefined && <small>{cooldown === null ? 'Cooldown skipped' : `Cooldown · ${formatClock(Math.floor(cooldown))}`}</small>}
     </div>
   )
 }

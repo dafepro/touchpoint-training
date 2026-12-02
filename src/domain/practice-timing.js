@@ -4,7 +4,7 @@ const beforeSession = /^before (?:the|this) (?:session|practice),?\s+/i
 const warmupLead = /^(?:warm[ -]up\b(?!\s+(?:is|was|again)\b)|warm[- ]?up\s*:|start with (?:a |an )?(?:\d+[ -](?:minute|second)[ -])?warm[ -]?up\b)/i
 // A single duration can appear before or after the movement. For ranges or
 // instructions per side, keep the written cue and let the player time it.
-function warmupSeconds(cue) {
+function cueSeconds(cue) {
   if (/\d\s*(?:[-–—]|to|or|\.)\s*\d|\b(?:each|per) (?:side|foot|leg|round|set)\b/i.test(cue)) return null
   const durations = [...cue.matchAll(/\b(\d+)[ -]*(min(?:ute)?s?|sec(?:ond)?s?)\b/gi)]
   if (!durations.length || durations.length > 2) return null
@@ -21,7 +21,7 @@ function warmupFrom(line) {
   const directive = line.replace(beforeSession, '')
   if (!warmupLead.test(directive) || /\b(?:optional|if needed|if you like)\b/i.test(directive)) return null
   const cue = directive.split(/,?\s+then\s+(?:complete|start|begin)\b/i)[0].trim()
-  return { cue: cue.charAt(0).toUpperCase() + cue.slice(1), durationSec: warmupSeconds(cue) }
+  return { cue: cue.charAt(0).toUpperCase() + cue.slice(1), durationSec: cueSeconds(cue) }
 }
 
 export function prescribedWarmup(practice) {
@@ -38,6 +38,40 @@ export function prescribedWarmup(practice) {
     return fromNote
   const cue = fromSetup.cue.length > fromNote.cue.length ? fromSetup.cue : fromNote.cue
   return { cue, durationSec: fromNote.durationSec ?? fromSetup.durationSec }
+}
+
+// Only end-of-practice directions qualify. Rest between sets and shooting finishes
+// can also mention a duration, but neither describes a cooldown.
+function cooldownFrom(line) {
+  const text = line.replace(/^(?:focus|setup|instructions):\s*/i, '')
+  if (/\b(?:no|skip|optional|instead of)\s+(?:the |a )?cool[ -]?down\b/i.test(text)) return null
+  if (/\b(?:optional|if needed|if you like|between (?:sets|drills)|not (?:needed|required|including))\b/i.test(text)) return null
+  const ending = /^(?:after (?:the |your )?(?:last|final) (?:set|drill)|at the end of (?:the |your )?(?:practice|session))[, :]*/i
+  const directive = text.replace(ending, '').trim()
+  const explicit = /^cool[ -]?down\b(?!\s+(?:is|was|again)\b)/i.test(directive)
+  const movement = /^(?:walk|jog|stretch|breathe)\b/i
+  let cue
+  if (explicit || (directive !== text && movement.test(directive))) cue = directive
+  else {
+    const finish = /^finish (?:with|by) (.+)/i.exec(directive)?.[1]
+    if (finish && /^(?:(?:a|an) )?(?:(?:easy|gentle|slow|light)|[0-9]+[ -](?:minute|second)s?)[ -]/i.test(finish) &&
+        /\b(?:walk|jog|stretch|cool[ -]?down)\b/i.test(finish)) cue = directive
+    // Existing practice passes include this short prescription within the total estimate.
+    const summary = /\bincluding\b[^.!?]*?\b(?:an? )?(easy \d+[ -](?:minute|second)s? finish)\b/i.exec(text)
+    if (!cue && summary) cue = summary[1]
+  }
+  return cue ? { cue: cue.charAt(0).toUpperCase() + cue.slice(1), durationSec: cueSeconds(cue) } : null
+}
+
+export function prescribedCooldown(practice) {
+  const last = practice?.drills?.at(-1)
+  if (!last || practice.drills.every(drill => drill.mode === 'watch') ||
+      /(?:^|-)cooldown$/.test(last.id || '') || /\bcool[ -]?down\b|^easy walk and reset$/i.test(last.title)) return null
+  const detail = sentences(last.instructions).map(cooldownFrom).find(Boolean)
+  const note = sentences(practice.note).map(cooldownFrom).find(Boolean)
+  if (!detail || !note) return detail || note || null
+  if (note.durationSec != null && detail.durationSec != null && note.durationSec !== detail.durationSec) return note
+  return { cue: detail.cue, durationSec: detail.durationSec ?? note.durationSec }
 }
 
 // Keep the rest of the setup, including any instruction following "then".

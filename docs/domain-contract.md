@@ -22,7 +22,7 @@ session = reduceSession(session, {
 
 `createSession` takes a full cloned assignment snapshot. Each row is `{id,drillId,setNumber,side:null|'left'|'right',mode,target,actual:null|number,status:'pending'|'done'|'stopped',prescriptionMet:boolean}`. `each` produces independent left/right rows for each set. Repetition values are per side, not doubled totals. Changing current selection or catalog content never changes that session snapshot. `createSession` with a new ID is also the explicit repeat operation; never reuse an old session ID.
 
-Session fields include `{schemaVersion:1,id,assignmentId,assignmentRevision,assignment,status:'active'|'completed'|'partial',startedAt,endedAt,rows,currentRowId,phase,timer,appliedCommandIds,lastCompletion,lastActionAt}`. Phase is `ready|working|review|rest|complete`. Active `complete` means all rows have a recorded outcome and the user still needs to finish/save the session. Session commands operate on active work. A player can explicitly resume a partial session from History. Finishing early results in `partial`. “Done” and “prescription met” are separate: actual work below target is recorded honestly but cannot earn a fully completed prescription/session.
+Session fields include `{schemaVersion:1,id,assignmentId,assignmentRevision,assignment,status:'active'|'completed'|'partial',startedAt,endedAt,rows,currentRowId,phase,timer,appliedCommandIds,lastCompletion,lastActionAt}`. Phase is `warmup|ready|working|review|rest|cooldown|complete`. Active `complete` means all rows have a recorded outcome and the user still needs to finish/save the session. Session commands operate on active work. A player can explicitly resume a partial session from History. Finishing early results in `partial`. “Done” and “prescription met” are separate: actual work below target is recorded honestly but cannot earn a fully completed prescription/session.
 
 ## Commands and ownership
 
@@ -41,6 +41,8 @@ All commands carry a stable unique `id`, matching `sessionId`, and finite millis
 - `SKIP_REST`, `PAUSE_REST`, `RESUME_REST`, `ADJUST_REST {deltaSec}`: rest only. Adjustments are bounded 0–3600 seconds. None records work. Pausing an already expired rest makes it ready.
 - `UNDO`: when not working/reviewing, restore only the latest recorded row and cancel its associated rest; stale identity cannot affect another row. Starting another work set disables undo until that set has its own result.
 - `FINISH`: save a final completed/partial result with end time; no confirmation UI is owned here. Opening/canceling the UI confirmation must never dispatch FINISH. An active timed row preserves only observed foreground elapsed as stopped partial actual; unobserved wall time is excluded. This starts no rest or completion credit. Unrecorded repetitions remain unrecorded.
+
+A prescribed cooldown opens after the final outstanding row is recorded. The active session retains the movement cue, timer target and elapsed time across reloads. `START_COOLDOWN` starts or resumes the clock and `PAUSE_COOLDOWN` checkpoints it. At zero the player still chooses when to save. In saved history, `cooldownSeconds` is elapsed cooldown time, null for a skipped cooldown and absent when no cooldown was reached. Drill totals use the recorded rows.
 
 New sessions store their start path in the optional `origin` field. An existing `coachAssignmentId` identifies an assigned session on older records. Catalog membership alone provides no evidence of where a session started.
 

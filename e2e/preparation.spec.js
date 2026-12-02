@@ -77,3 +77,61 @@ test('the warm-up reaching zero offers Start set 1 and waits for the tap', async
   await controls.getByRole('button', { name: 'Start set 1' }).click()
   await expect(page.getByRole('region', { name: 'Practice controls' })).toBeVisible()
 })
+
+async function recordLastSet(page, context, cue) {
+  const sample = structuredClone(catalog)
+  const drill = sample.assignments[0].drills[1]
+  sample.assignments[0].drills = [{ ...drill, instructions: cue }]
+  await context.route('**/api/catalog', route => route.fulfill({ json: sample }))
+  await page.reload()
+  await page.getByRole('button', { name: 'Start practice', exact: true }).click()
+  await page.getByRole('button', { name: 'Log 3 reps', exact: true }).click()
+}
+
+test('cooldown can be skipped and saved without changing the rep count', async ({ page, context }) => {
+  await recordLastSet(page, context, 'After the final set, walk easily for 2 minutes.')
+  const dock = page.getByRole('region', { name: 'Cooldown controls' })
+  await expect(dock.getByRole('timer')).toHaveText('2:00')
+  await expect(page.getByText('Walk easily for 2 minutes.', { exact: true })).toBeVisible()
+  await noHorizontalOverflow(page)
+  await dock.getByRole('button', { name: 'Skip and save' }).click()
+  await expect(page.getByRole('heading', { name: 'Practice complete' })).toBeVisible()
+  await expect(page.getByLabel('Recorded work')).toContainText('Cooldown skipped')
+  await expect(page.getByLabel('Recorded work')).toContainText('3Reps recorded')
+})
+
+test('cooldown resumes after navigation and reload, and saves only when asked', async ({ page, context }) => {
+  await recordLastSet(page, context, 'After the final set, walk easily for 5 seconds.')
+  const button = name => page.getByRole('button', { name, exact: true })
+  const dock = page.getByRole('region', { name: 'Cooldown controls' })
+  await button('Start cooldown').click()
+  await button('Back to practice, keeping your progress').click()
+  await expect(page.getByRole('article', { name: 'Practice in progress' })).toContainText('Cooldown')
+  await button('Resume practice').click()
+  await button('Pause').click()
+  await expect(button('Resume')).toBeVisible()
+  const left = await dock.getByRole('timer').innerText()
+  await page.reload()
+  await expect(dock.getByRole('timer')).toHaveText(left)
+  await button('Resume').click()
+  await expect(dock.getByRole('timer')).toHaveText('0:00')
+  await button('Save practice').click()
+  await expect(page.getByLabel('Recorded work')).toContainText('Cooldown · 0:05')
+  await button('View history').click()
+  await page.getByRole('button', { name: /Synthetic assigned practice/ }).first().click()
+  await expect(page.getByRole('dialog')).toContainText('Cooldown · 0:05')
+})
+
+test('a practice without a cooldown goes straight from the last set to recap', async ({ page, context }) => {
+  await recordLastSet(page, context, 'Finish with a shot.')
+  await expect(page.getByRole('heading', { name: 'Practice complete' })).toBeVisible()
+  await expect(page.getByLabel('Recorded work')).not.toContainText('Cooldown')
+})
+
+test('undo from the cooldown offer returns to the final set before saving', async ({ page, context }) => {
+  await recordLastSet(page, context, 'After the final set, walk easily for 2 minutes.')
+  await page.getByRole('button', { name: 'Undo last set' }).click()
+  await page.getByRole('button', { name: 'Start set', exact: true }).click()
+  await page.getByRole('button', { name: 'Log 3 reps', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Start cooldown' })).toBeVisible()
+})
