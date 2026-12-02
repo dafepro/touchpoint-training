@@ -78,14 +78,15 @@ test('the warm-up reaching zero offers Start set 1 and waits for the tap', async
   await expect(page.getByRole('region', { name: 'Practice controls' })).toBeVisible()
 })
 
-async function recordLastSet(page, context, cue) {
+async function recordLastSet(page, context, cue, reps) {
   const sample = structuredClone(catalog)
   const drill = sample.assignments[0].drills[1]
   sample.assignments[0].drills = [{ ...drill, instructions: cue }]
   await context.route('**/api/catalog', route => route.fulfill({ json: sample }))
   await page.reload()
   await page.getByRole('button', { name: 'Start practice', exact: true }).click()
-  await page.getByRole('button', { name: 'Log 3 reps', exact: true }).click()
+  if (reps !== undefined) await page.getByRole('spinbutton', { name: 'Reps to record' }).fill(String(reps))
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
 }
 
 test('cooldown can be skipped and saved without changing the rep count', async ({ page, context }) => {
@@ -132,21 +133,21 @@ test('undo from the cooldown offer returns to the final set before saving', asyn
   await recordLastSet(page, context, 'After the final set, walk easily for 2 minutes.')
   await page.getByRole('button', { name: 'Undo last set' }).click()
   await page.getByRole('button', { name: 'Start set', exact: true }).click()
-  await page.getByRole('button', { name: 'Log 3 reps', exact: true }).click()
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Start cooldown' })).toBeVisible()
 })
 
-test('a repeated drill shows recorded reps separately from the new counter', async ({ page, context }) => {
-  await recordLastSet(page, context, 'Follow the line.')
+test('a repeated drill shows the last actual and starts its next set at the prescribed count', async ({ page, context }) => {
+  await recordLastSet(page, context, 'Follow the line.', 4)
   await page.getByRole('button', { name: 'Back to practice', exact: true }).click()
   await page.getByRole('button', { name: 'Start practice', exact: true }).click()
   const dock = page.getByRole('region', { name: 'Practice controls' })
-  await expect(dock).toContainText('Last practice · 3 reps')
-  await expect(dock.getByRole('spinbutton', { name: 'Repetitions completed' })).toHaveValue('0')
+  await expect(dock).toContainText('Last practice · 4 reps')
+  await expect(dock.getByRole('spinbutton', { name: 'Reps to record' })).toHaveValue('3')
   await page.getByRole('button', { name: 'Drill guide' }).click()
   await page.getByRole('button', { name: 'Close dialog' }).click()
   await dock.getByRole('button', { name: 'Add one repetition' }).click()
-  await expect(dock.getByRole('spinbutton', { name: 'Repetitions completed' })).toHaveValue('1')
-  await expect(dock).toContainText('Last practice · 3 reps')
+  await expect(dock.getByRole('spinbutton', { name: 'Reps to record' })).toHaveValue('4')
+  await expect(dock).toContainText('Last practice · 4 reps')
   await noHorizontalOverflow(page)
 })

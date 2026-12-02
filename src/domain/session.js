@@ -306,7 +306,9 @@ export function reduceSession(original, command) {
         break
       }
       {
-        const actual = command.actual ?? (work ? elapsed(work, now) : row.target)
+        // Rep edits and Done share the command queue. Resolve the amount here
+        // so a tap on Done includes the last adjustment even before a repaint.
+        const actual = command.actual ?? (work ? elapsed(work, now) : row.actual ?? row.target)
         quantity(actual, 'Actual work', row.mode === 'reps' ? 10000 : 86400)
         if (row.mode === 'reps' && !Number.isInteger(actual)) throw new Error('Actual repetitions must be whole')
         record(session, row, actual, now)
@@ -319,7 +321,7 @@ export function reduceSession(original, command) {
     case 'COUNT_REPS': {
       if (session.phase !== 'working' || row?.mode !== 'reps' || command.rowId !== row.id) return original
       const count = [1, -1].includes(command.delta)
-        ? Math.max(0, Math.min(10000, (row.actual || 0) + command.delta))
+        ? Math.max(0, Math.min(10000, (row.actual ?? row.target) + command.delta))
         : command.actual
       quantity(count, 'Actual repetitions', 10000)
       if (!Number.isInteger(count)) throw new Error('Actual repetitions must be whole')

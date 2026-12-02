@@ -44,7 +44,7 @@ describe('instruction-first practice', () => {
     expect(review).toContain('Seconds actually completed')
     expect(review).toContain('value="18"')
     const reps = renderToStaticMarkup(<PracticeView drill={{ ...drill, mode: 'reps', reps: 10 }} phase="working" actualValue={8} onActualChange={() => {}} />)
-    expect(reps).toContain('Repetitions completed')
+    expect(reps).toContain('Reps to record')
     expect(reps).toContain('value="8"')
   })
 
@@ -72,8 +72,8 @@ describe('bottom practice controls', () => {
     const html = renderToStaticMarkup(<PracticeView drill={{ ...drill, mode: 'reps', reps: 12 }} phase="working" actualValue={0} onActualChange={() => {}} onPrimary={() => {}} />)
     expect(html).toContain('aria-label="Add one repetition"')
     expect(html).toMatch(/disabled="" aria-label="Subtract one repetition"/)
-    expect(html).toContain('aria-label="Repetitions completed" value="0"')
-    expect(html).toContain('aria-label="End set early"')
+    expect(html).toContain('aria-label="Reps to record" value="0"')
+    expect(html).toContain('>Done</')
   })
   it('allows paused timed work to be recorded without requiring the timer to resume', () => {
     const html = renderToStaticMarkup(<PracticeView drill={{ ...drill, mode: 'time', durationSec: 30 }} phase="ready" sets={[{ id: 'set-1', status: 'stopped', actual: 5 }]} onPrimary={() => {}} onRecordStopped={() => {}} />)

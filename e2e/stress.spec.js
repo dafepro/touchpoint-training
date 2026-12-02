@@ -129,14 +129,14 @@ async function expectWholeNumericValue(input, value) {
 }
 async function enterRepBoundary(page) {
   await page.getByRole('button', { name: 'Start practice', exact: true }).click()
-  const input = page.getByRole('spinbutton', { name: 'Repetitions completed', exact: true })
-  await input.fill('10000')
+  const input = page.getByRole('spinbutton', { name: 'Reps to record', exact: true })
+  await expect(input).toHaveValue('10000')
   await expectWholeNumericValue(input, '10000')
   await expect(page.getByRole('button', { name: 'Add one repetition', exact: true })).toBeDisabled()
   await expectDockReachable(page)
 }
 async function reachTimerBoundary(page) {
-  await page.getByRole('button', { name: 'Next drill', exact: true }).click()
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
   for (let index = 1; index < 11; index++) {
     await expect(
       page.getByRole('heading', { name: stressCatalog.assignments[0].drills[index].title, exact: true })

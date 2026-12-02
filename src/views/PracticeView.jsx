@@ -57,7 +57,6 @@ export default function PracticeView({
   onAdjustRest,
   onStop,
   onRecordStopped,
-  onRecordTarget,
   onUndo,
   onFinish,
   onBack,
@@ -429,7 +428,6 @@ export default function PracticeView({
         onAdjustRest={onAdjustRest}
         onStop={onStop}
         onRecordStopped={onRecordStopped}
-        onRecordTarget={onRecordTarget}
         onUndo={onUndo}
         onQuit={onFinish}
         onReviewUnfinished={onReviewUnfinished}
