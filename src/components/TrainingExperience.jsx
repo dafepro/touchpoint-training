@@ -29,7 +29,7 @@ import TrainingShell from '../components/TrainingShell.jsx'
 import Dialog from '../components/Dialog.jsx'
 import Icon from './Icon.jsx'
 import DrillPreview from './DrillPreview.jsx'
-import { Button, EmptyState, LoadingState, Notice, isVideoReview, isSelfPacedPractice } from '../components/ui.jsx'
+import { countLabel, Button, EmptyState, LoadingState, Notice, isVideoReview, isSelfPacedPractice } from '../components/ui.jsx'
 import BuildPracticeView from '../views/BuildPracticeView.jsx'
 import {
   createPractice,
@@ -170,7 +170,7 @@ function TrainingExperienceView({
     }
   }, [customKey])
   const assignmentFromDraft = () =>
-    createPractice(draft.title, draft.drills, {
+    createPractice(draft.title.trim() || 'My soccer practice', draft.drills, {
       id: draft.id || `practice-${crypto.randomUUID()}`,
       revision: `edition-${crypto.randomUUID()}`,
       note: draft.note
@@ -780,12 +780,11 @@ function TrainingExperienceView({
                 <div className="pb-workspace-back">
                   <Button variant="text" icon="back" onClick={backWorkspace}>
                     {workspace === 'preview'
-                      ? 'Back to organizer'
+                      ? 'Back to builder'
                       : workspace === 'organizer'
                         ? 'My practices'
                         : 'Back'}
                   </Button>
-                  {workspace === 'preview' && <span>Preview only · nothing is being recorded</span>}
                 </div>
                 {savedLibrary.error && (
                   <Notice title="Saved practices unavailable" tone="error">
@@ -814,11 +813,7 @@ function TrainingExperienceView({
                 {workspace === 'organizer' && (
                   <section className="pb-organizer">
                     <header className="pb-view-heading">
-                      <div>
-                        <p className="qt-eyebrow">Organizer</p>
-                        <h1>Arrange a practice</h1>
-                      </div>
-                      <span>{draft.drills.length} drills</span>
+                      <h1>Practice builder</h1>
                     </header>
                     <PracticeReview
                       draft={draft}
@@ -831,36 +826,38 @@ function TrainingExperienceView({
                       onPreview={previewDrill}
                       onWatchDrill={watchDrill}
                     />
-                    <div className="pb-editor-actions">
-                      <Button icon="arrow" disabled={!draft.drills.length || readOnly} onClick={previewPractice}>
-                        Preview as player
-                      </Button>
-                      <div className="qt-field-grid">
-                        <Button
-                          variant="secondary"
-                          disabled={!draft.drills.length || readOnly || draftSaved}
-                          onClick={() => useDraft(persistPractice)}
-                          icon={draftSaved ? 'check' : undefined}
-                        >
-                          {draftSaved ? 'Saved' : 'Save practice'}
+                    {draft.drills.length > 0 && (
+                      <div className="pb-editor-actions">
+                        <Button icon="arrow" disabled={readOnly} onClick={previewPractice}>
+                          Preview as player
                         </Button>
+                        <div className="qt-field-grid">
+                          <Button
+                            variant="secondary"
+                            disabled={readOnly || draftSaved}
+                            onClick={() => useDraft(persistPractice)}
+                            icon={draftSaved ? 'check' : undefined}
+                          >
+                            {draftSaved ? 'Saved' : 'Save practice'}
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            disabled={readOnly || starting}
+                            onClick={() => useDraft(begin)}
+                          >
+                            Start practice
+                          </Button>
+                        </div>
                         <Button
-                          variant="secondary"
-                          disabled={!draft.drills.length || readOnly || starting}
-                          onClick={() => useDraft(begin)}
+                          variant="text"
+                          icon="share"
+                          disabled={readOnly}
+                          onClick={() => useDraft(share)}
                         >
-                          Start practice
+                          Share practice
                         </Button>
                       </div>
-                      <Button
-                        variant="text"
-                        icon="share"
-                        disabled={!draft.drills.length || readOnly}
-                        onClick={() => useDraft(share)}
-                      >
-                        Share practice
-                      </Button>
-                    </div>
+                    )}
                   </section>
                 )}
                 {workspace === 'preview' && previewAssignment && (
@@ -1149,7 +1146,7 @@ function TrainingExperienceView({
                     : dialog.type === 'pick-drills'
                       ? dialog.swapId
                         ? 'Swap a drill'
-                        : 'Add drills to your practice'
+                        : 'Add drills'
                       : dialog.type === 'new-practice'
                         ? 'Clear this practice?'
                         : dialog.type === 'share'
@@ -1191,7 +1188,7 @@ function TrainingExperienceView({
                 </Button>
               </>
             ) : dialog.type === 'pick-drills' ? (
-              <Button onClick={close}>Done · {draft.drills.length} drills in practice</Button>
+              <Button onClick={close}>Done · {countLabel(draft.drills.length, 'drill')} in practice</Button>
             ) : dialog.type === 'drill' && dialog.returnTo ? (
               <Button variant="secondary" onClick={() => setDialog(dialog.returnTo)}>
                 Back to drill choices

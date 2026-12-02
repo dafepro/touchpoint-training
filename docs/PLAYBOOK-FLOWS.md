@@ -23,11 +23,11 @@ Here, recording a drill means recording athletic work. Video filming/upload is n
 
 ## Parent or self-organizer
 
-The compact Organizer link opens the current assignment as an editable copy on first use. It subsequently preserves the current draft, including an intentionally empty draft.
+Create practice opens a fresh builder. The Builder header button opens the current assignment as an editable copy on first use. It subsequently preserves the current draft, including an intentionally empty draft.
 
-1. Name the practice, optionally add a note for the player (up to 500 characters), and inspect its ordered drill strips.
+1. Add a drill to begin. The player can use the default practice name or enter their own. Note for the player opens an optional 500-character field.
 2. Expand a strip to edit tracking, targets, feet, or rest; move it up/down, swap, or remove it. Undo restores a removed drill with its edited targets and original position until the sequence changes again.
-3. Add drill opens the contextual catalog with search, skill/context filters, video-only and video-first sorting, and the existing recommendation strategies.
+3. Add drill opens the catalog. With video, Agility, Passing and Ball control are visible at phone widths. Filters opens the full skill list, setting and suggested order. Clearing filters preserves the search and selected drills.
 4. Add/remove choices update the draft without reordering the catalog beneath the pointer. Done returns to the same organizer.
 5. My own drill can add a custom drill; when entered through Swap, it replaces that exact slot. Re-adding an already selected saved custom drill is idempotent.
 6. Preview as player validates and snapshots the draft, then displays the player entry screen with a disabled Start action. Nothing is recorded.

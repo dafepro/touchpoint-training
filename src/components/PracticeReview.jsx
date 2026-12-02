@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { changePrescription } from '../domain/practice-builder.js'
 import { compactTarget, practiceFocus } from '../domain/drill-selection.js'
-import { Button, EmptyState, countLabel } from './ui.jsx'
+import { Button, countLabel } from './ui.jsx'
 import Icon from './Icon.jsx'
 import Reveal from './Reveal.jsx'
 import Disclosure from './Disclosure.jsx'
@@ -116,17 +116,12 @@ export default function PracticeReview({ draft, onChange, onPreview, onNew, onAd
           disabled={disabled}
         />
       </label>
-      <label className="qt-field pb-parent-note-field">
-        Note for the player <span className="pb-optional">optional</span>
-        <input maxLength={500} value={draft.note || ''} placeholder="A focus or reminder for this practice" onChange={event => onChange({ ...draft, note: event.target.value })} disabled={disabled}/>
-      </label>
-      <div className="qt-review-caption">
-        <span>{countLabel(draft.drills.length, 'drill')} · tap to edit targets</span>
+      {draft.drills.length > 0 && <div className="qt-review-caption">
+        <span>{countLabel(draft.drills.length, 'drill')} in practice</span>
         <Button variant="text" onClick={onNew} disabled={disabled}>
           Clear
         </Button>
-      </div>
-      {!draft.drills.length && <EmptyState title="Start with one drill">Add a drill, then arrange your practice here.</EmptyState>}
+      </div>}
       <ol ref={list} className="qt-builder-selected qt-review-list">
         {draft.drills.map((drill, index) => (
           <li key={drill.id} data-drill={drill.id}>
@@ -273,7 +268,14 @@ export default function PracticeReview({ draft, onChange, onPreview, onNew, onAd
         ))}
       </ol>
       {removed && <div className="pb-removal-notice" role="status"><span>{removed.drill.title} removed.</span><Button variant="text" onClick={undoRemove} disabled={disabled}>Undo</Button></div>}
-      {onAdd && <Button variant="secondary" className="pb-add-drill" icon="plus" onClick={onAdd} disabled={disabled || draft.drills.length >= 100}>Add drill</Button>}
+      {onAdd && <Button variant={draft.drills.length ? "secondary" : "primary"} className="pb-add-drill" icon="plus" onClick={onAdd} disabled={disabled || draft.drills.length >= 100}>Add drill</Button>}
+      <Disclosure className="pb-builder-note" summary="Note for the player">
+        <label className="qt-field pb-parent-note-field">
+          <span className="qt-visually-hidden">Note for the player</span>
+          <input maxLength={500} value={draft.note || ''} placeholder="A focus or reminder for this practice"
+            onChange={event => onChange({ ...draft, note: event.target.value })} disabled={disabled} />
+        </label>
+      </Disclosure>
       {focus.length > 0 && (
         <Disclosure className="qt-review-focus pb-focus-details" summary="Drill focus">
           <div className="qt-review-focus-bar" aria-hidden="true">
@@ -295,9 +297,9 @@ export default function PracticeReview({ draft, onChange, onPreview, onNew, onAd
           </ul>
         </Disclosure>
       )}
-      <p className="qt-fine-print" role="status">
-        {saved ? 'Saved on this device.' : draft.id ? 'Unsaved changes.' : 'Save to use this practice again.'}
-      </p>
+      {(saved || draft.id) && <p className="qt-fine-print" role="status">
+        {saved ? 'Saved on this device.' : 'Unsaved changes.'}
+      </p>}
     </div>
   )
 }

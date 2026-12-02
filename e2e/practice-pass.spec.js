@@ -70,7 +70,7 @@ test('a coach creates custom targets, shares a scannable pass, and a fresh playe
       .fill(String(target))
     await page.getByRole('combobox', { name: 'Feet', exact: true }).selectOption(side)
     await page.getByRole('button', { name: 'Save & add drill', exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'Arrange a practice', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Practice builder', exact: true })).toBeVisible()
   }
   await page.getByRole('button', { name: 'Share practice', exact: true }).click()
   const share = page.getByRole('dialog', { name: 'Share this practice', exact: true })
@@ -188,7 +188,7 @@ test('a full device never claims an imported practice was saved or starts it uns
 })
 
 test('blocked clipboard access selects the requested code for manual copying', async ({ page }) => {
-  await page.getByRole('button', { name: 'Organizer', exact: true }).click()
+  await page.getByRole('button', { name: 'Builder', exact: true }).click()
   await page.getByRole('button', { name: 'Share practice', exact: true }).focus()
   await page.getByRole('button', { name: 'Share practice', exact: true }).press('Enter')
   const share = page.getByRole('dialog', { name: 'Share this practice', exact: true })

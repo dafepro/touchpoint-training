@@ -26,11 +26,16 @@
   background: #e1e6cf;
 }
 .pb-header-actions .qt-organizer-link {
-  display: grid;
-  place-items: center;
-  width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   height: 44px;
-  padding: 0;
+  width: auto;
+  padding-inline: 5px;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
 }
 .pb-home .pb-home-heading {
   margin-block: 8px 12px;
@@ -202,3 +207,42 @@
   .pb-home .pb-featured-assignment .pb-practice-sketch { width: 64px; }
   .pb-home .pb-featured-assignment .pb-preparation { margin: 0; }
 }
+
+
+.pb-organizer .pb-add-drill.qt-button--primary { background: var(--qt-accent); }
+.pb-builder-note { margin-block: 4px; }
+.pb-builder-note .pb-parent-note-field { margin-block: 6px 12px; }
+
+.pb-drill-picker .qt-filter-button {
+  width: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-inline: 10px;
+  font: 600 13px var(--qt-body);
+}
+.pb-drill-picker .qt-quick-filters {
+  display: grid;
+  grid-template-columns: auto repeat(3, auto);
+  justify-content: start;
+  overflow: visible;
+}
+.pb-drill-picker .qt-quick-filters button { text-transform: none; }
+.pb-drill-picker .pb-picker-summary { justify-content: start; margin: 3px 0; gap: 8px; }
+.pb-clear-filters {
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--qt-link);
+  font: 600 12px var(--qt-body);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+@media (max-width: 365px) {
+  .pb-drill-picker .qt-quick-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Keep the next filter and the selection count under the same tap targets as results narrow. */
+.pb-picker-dialog .qt-dialog-inner { height: min(86dvh, 720px); }
+.pb-picker-dialog .qt-dialog-body { flex: 1; }

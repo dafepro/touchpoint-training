@@ -72,7 +72,7 @@ export default function TrainingShell({
           {onOrganize && (
             <button className="qt-organizer-link" type="button" onClick={onOrganize}>
               <Icon name="pencil" size={18} />
-              <span className="qt-visually-hidden">Organizer</span>
+              <span>Builder</span>
             </button>
           )}
           <button

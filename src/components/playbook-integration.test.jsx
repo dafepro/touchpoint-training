@@ -453,16 +453,16 @@ describe('Playbook connected React flows with durable local storage', () => {
 
   it('keeps the drill catalog contextual while nested filters and add actions update only the draft', async () => {
     await load()
-    await user.click(button('Organizer'))
+    await user.click(button('Builder'))
     await user.click(button('Add drill'))
-    let picker = screen.getByRole('dialog', { name: 'Add drills to your practice', exact: true })
+    let picker = screen.getByRole('dialog', { name: 'Add drills', exact: true })
     await user.click(within(picker).getByRole('button', { name: 'Filters', exact: true }))
     const filters = screen.getByRole('dialog', { name: 'Find your drills', exact: true })
     await user.click(within(filters).getByRole('checkbox', { name: 'Only drills with video', exact: true }))
     await user.click(within(filters).getByRole('button', { name: 'Show 0 drills', exact: true }))
     expect(screen.queryByRole('dialog', { name: 'Find your drills', exact: true })).toBeNull()
-    picker = screen.getByRole('dialog', { name: 'Add drills to your practice', exact: true })
-    await user.click(within(picker).getByRole('button', { name: 'All drills', exact: true }))
+    picker = screen.getByRole('dialog', { name: 'Add drills', exact: true })
+    await user.click(within(picker).getByRole('button', { name: 'Clear filters', exact: true }))
     await fill(within(picker).getByRole('searchbox', { name: 'Search drills', exact: true }), 'Easy movement')
     await user.click(within(picker).getByRole('button', { name: 'Add Easy movement warm-up', exact: true }))
     await user.click(within(picker).getByRole('button', { name: 'Done · 2 drills in practice', exact: true }))
@@ -522,8 +522,9 @@ describe('Playbook connected React flows with durable local storage', () => {
 
   it('previews the parent note without recording and shares that exact snapshot', async () => {
     await load()
-    await user.click(button('Organizer'))
+    await user.click(button('Builder'))
     await fill(field('Practice name'), 'Tuesday touches')
+    await user.click(button('Note for the player'))
     await fill(screen.getByRole('textbox', { name: /Note for the player/ }), 'Use your left foot first.')
     await user.click(button('Preview as player'))
     await screen.findByRole('heading', { name: 'Tuesday touches', exact: true })

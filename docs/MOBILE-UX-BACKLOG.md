@@ -10,7 +10,7 @@ Two independent mobile walkthroughs on December 1, 2026 followed a featured prac
 | 4 | Implemented on branch · ready for review | Give a realistic total practice duration and start prescribed warm-ups in their own phase. | A player can tell how much time to allow. They can skip a warm-up, and practices without one start the first drill directly. |
 | 5 | Implemented on branch · ready for review | Lead home with Resume, an assignment or a playable suggestion. Keep My playbook and Create practice close by. | Signed-out newcomers can start immediately. Only an established connection failure prompts reconnection. |
 | 6 | Implemented on branch · ready for review | Make History show the actual session origin and recorded work. | Featured, assigned and self-made runs remain distinguishable. Partial runs show real counts or measured time and offer Resume. The recap distinguishes full and partial sets. Mixed rep and timed sessions label measured seconds as timed work. |
-| 7 | Open | Label practice creation and make all drill filters discoverable. Keep search, With video, add buttons and the running count. | A player can find Agility and With video, add a drill and preview the resulting practice on a narrow phone. |
+| 7 | Implemented on branch · ready for review | Label practice creation and make all drill filters discoverable. Keep search, With video, add buttons and the running count. | A player can find Agility and With video, add a drill and preview the resulting practice on a narrow phone. |
 | 8 | Open | Put the coach request's current action first. | Review practice leads during review, progress leads during publishing, and Text practice or Copy link leads when ready. Technical details and alert preferences are secondary. |
 | 9 | Open | Surface the prescribed cooldown between the final set and the saved recap. | Agility foundations offers its easy two-minute finish, with a skip action. Practices without a prescribed cooldown can finish immediately. |
 
@@ -37,6 +37,10 @@ Home leads with an active session, a coach assignment, or the featured practice.
 ## Item 6 verification
 
 History records the start path and shows actual reps and timed work. Older records carry an Assigned label only when they have a coach assignment ID. A 390-pixel phone walkthrough of Agility foundations showed five of eleven sets complete, six partial, 105 reps and 1:36 of timed work. Mobile Chromium and WebKit cover continuing from two reps to three after reload and keeping one history entry. At 320 pixels the player can open a drill breakdown from Me and resume the same session. Repeated mobile checks cover saving mid-set, reloading directly after a rep tap, and discarding a resumed attempt to restore the original count. Storage checks cover stale writes, backup restore and restarting a timer from its saved elapsed time.
+
+## Item 7 verification
+
+A player can open Create practice, select Agility and With video, add Pogos and preview it with its three sets of 25 reps. Phone walkthroughs at 320 and 390 pixels confirmed that every quick filter fits without horizontal scrolling. The filter controls and Done button keep their positions as the result list shrinks. Returning from preview retains the practice, search and filter selections. Browser tests also cover using the full Filters sheet and clearing filters while keeping a search.
 
 ## Follow-up phone walkthrough
 
