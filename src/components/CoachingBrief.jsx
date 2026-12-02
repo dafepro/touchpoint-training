@@ -42,7 +42,7 @@ function BriefSections({ brief }) {
   const notesId = useId()
   return <div className="qt-coaching-brief">
     {(writtenSetup.length > 0 || kit.length > 0) && (
-      <section>
+      <section className="qt-equipment" aria-label="Setup">
         <h2>Setup</h2>
         {writtenSetup.map((line, index) => <p key={index}>{line}</p>)}
         {kit.length > 0 && <p className="qt-guide-equipment">{kit.join(' · ')}</p>}
