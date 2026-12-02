@@ -12,7 +12,7 @@ import { CoachStore } from './storage.mjs'
 export function validateConfig(env) {
   if (
     env.APP_ORIGIN !== 'https://train.quicktrack.cc' ||
-    env.COACH_GITHUB_REPOSITORY !== 'dafepro/openGym' ||
+    env.COACH_GITHUB_REPOSITORY !== 'dafepro/touchpoint-training' ||
     !/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(env.COACH_ACCESS_ISSUER || '') ||
     !env.COACH_ACCESS_AUD ||
     !env.COACH_ALLOWED_EMAILS?.trim() ||

@@ -33,11 +33,11 @@ Required Node server settings (provider keys stay on the host):
 | `OPENAI_API_KEY`                   | secret        | OpenAI project credential                                                             |
 | `OPENAI_MODEL`                     | variable      | Explicit compatible model identifier                                                  |
 | `COACH_GITHUB_APP_ID`              | variable      | Dedicated QuickTrack publisher App ID                                                 |
-| `COACH_GITHUB_INSTALLATION_ID`     | variable      | Installation restricted to `dafepro/openGym`                                          |
+| `COACH_GITHUB_INSTALLATION_ID`     | variable      | Installation restricted to `dafepro/touchpoint-training`                                          |
 | `COACH_GITHUB_APP_SLUG`            | variable      | Publisher bot identity                                                                |
 | `COACH_GITHUB_APP_PRIVATE_KEY_B64` | secret        | Base64 RSA key, protected server file only                                            |
 | `COACH_GITHUB_TOKEN`               | legacy secret | Old issue-only token; insufficient for PR publishing                                  |
-| `COACH_GITHUB_REPOSITORY`          | variable      | Fixed to `dafepro/openGym`                                                            |
+| `COACH_GITHUB_REPOSITORY`          | variable      | Fixed to `dafepro/touchpoint-training`                                                            |
 | `COACH_ACCESS_ISSUER`              | variable      | `https://<team>.cloudflareaccess.com`                                                 |
 | `COACH_ACCESS_AUD`                 | variable      | Access application audience                                                           |
 | `COACH_READY_SECRET`               | secret        | Independently generated random secret, at least 32 characters                         |
@@ -86,10 +86,14 @@ backups and recovery. No droplet/resource migration is part of the port. Old Wor
 queue support remains as a tested alternate adapter; the deployment uses Node.
 
 Local runtime: `npm run test:coach:node`, `npm run start:coach` with server variables
-configured. Build with `docker build -f coach/node/Dockerfile .` from `training/`.
+configured. Build with `docker build -f coach/node/Dockerfile .` from the repository root.
 Node's pinned built-in SQLite implementation avoids an extra database service and
 native npm dependency. The SQLite API in Node 22 still reports experimental status;
 the container version is pinned and runtime-tested before promotion.
+
+## Repository handoff
+
+The publisher creates practice PRs against `main` in `dafepro/touchpoint-training`. New requests and imported issue markers carry the repository identity. Older openGym receipts retain their original links, contacts and published practice URLs. An unfinished request from the old publisher appears as archived and can be submitted again from its brief. Install the publisher App in the new repository before enabling publication. Its short-lived token requests access to the new repository only.
 
 ## Marking a reviewed practice ready
 

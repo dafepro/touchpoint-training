@@ -6,7 +6,7 @@
   "preview_urls": false,
   "vars": {
     "APP_ORIGIN": "https://train.quicktrack.cc",
-    "COACH_GITHUB_REPOSITORY": "dafepro/openGym",
+    "COACH_GITHUB_REPOSITORY": "dafepro/touchpoint-training",
   },
   "durable_objects": {
     "bindings": [{ "name": "COACH_REQUESTS", "class_name": "CoachRequests" }],

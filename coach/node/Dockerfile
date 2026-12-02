@@ -1,4 +1,4 @@
-# Build context: training/. Runtime has no npm dependencies or package installer.
+# Build context: repository root. Runtime has no npm dependencies or package installer.
 FROM node:22.22.0-bookworm-slim@sha256:dd9d21971ec4395903fa6143c2b9267d048ae01ca6d3ea96f16cb30df6187d94
 ENV NODE_ENV=production NODE_OPTIONS=--max-old-space-size=128 PORT=8787
 WORKDIR /app

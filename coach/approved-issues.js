@@ -1,4 +1,4 @@
-import { github, REVIEWER_ID } from './github.js'
+import { github, REPOSITORY, REVIEWER_ID } from './github.js'
 import { digest } from '../worker/http.js'
 import { validatePlan } from './agent.js'
 import { youtubeId } from '../src/domain/demonstration.js'
@@ -64,7 +64,7 @@ export async function importApprovedIssue(queue, profile) {
     '/issues?state=open&labels=coach%3Aapproved&per_page=20',
   )
   for (const item of issues.filter((issue) => !issue.pull_request)) {
-    const marker = `issue:${item.number}`
+    const marker = `issue:${REPOSITORY}:${item.number}`
     if (await queue.ctx.storage.get(marker)) continue
     const approved = await approvedIssue(env, item.number)
     if (!approved) continue
@@ -81,7 +81,7 @@ export async function importApprovedIssue(queue, profile) {
     const existing = await queue.ctx.storage.list({ prefix: 'job:' })
     if (
       [...existing.values()].some(
-        (job) => job.sourceIssueNumber === item.number,
+        (job) => job.sourceRepository === REPOSITORY && job.sourceIssueNumber === item.number,
       )
     )
       continue
@@ -89,6 +89,7 @@ export async function importApprovedIssue(queue, profile) {
       await tx.put(`job:${id}`, {
         id,
         owner: profile.owner,
+        sourceRepository: REPOSITORY,
         brief: 'Imported from an approved practice issue.',
         recipients: [],
         recipientCount: 0,

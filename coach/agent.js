@@ -315,5 +315,5 @@ export function issueBody(reference, plan) {
   )
     .replaceAll('`', '\\u0060')
     .replaceAll('@', '\\u0040')
-  return `## ${plan.title.replaceAll('@', '＠')}\n\n${plan.goal.replaceAll('@', '＠').replaceAll('`', '′')}\n\nLabel: \`coach:practice\`. Publication instructions: [coach/PRACTICE_PUBLISHING.md](https://github.com/dafepro/openGym/blob/codex/quicktrack-training-release/training/coach/PRACTICE_PUBLISHING.md).\n\n\`\`\`json\n${payload}\n\`\`\`\n`
+  return `## ${plan.title.replaceAll('@', '＠')}\n\n${plan.goal.replaceAll('@', '＠').replaceAll('`', '′')}\n\nLabel: \`coach:practice\`. Publication instructions: [coach/PRACTICE_PUBLISHING.md](https://github.com/dafepro/touchpoint-training/blob/main/coach/PRACTICE_PUBLISHING.md).\n\n\`\`\`json\n${payload}\n\`\`\`\n`
 }

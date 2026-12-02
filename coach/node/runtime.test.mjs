@@ -17,7 +17,7 @@ const brief =
 const base = {
   APP_ORIGIN: 'https://train.quicktrack.cc',
   COACH_ORIGIN_HOST: 'coach-origin.quicktrack.cc',
-  COACH_GITHUB_REPOSITORY: 'dafepro/openGym',
+  COACH_GITHUB_REPOSITORY: 'dafepro/touchpoint-training',
   OPENAI_API_KEY: 'test',
   OPENAI_MODEL: 'test-model',
   COACH_GITHUB_TOKEN: 'test',
@@ -478,7 +478,7 @@ test('authenticated HTTP request goes through SQLite, research and PR creation; 
   assert.equal(result.requests[0].status, 'submitted')
   assert.equal(
     result.requests[0].prUrl,
-    'https://github.com/dafepro/openGym/pull/123',
+    'https://github.com/dafepro/touchpoint-training/pull/123',
   )
   assert.equal(
     provider.calls.filter((c) => c.url.includes('api.openai.com')).length,

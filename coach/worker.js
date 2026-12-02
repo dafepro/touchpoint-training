@@ -1,8 +1,8 @@
 import { importApprovedIssue } from './approved-issues.js'
-import { writePracticePR, inspectPracticePR, inspectPublication, github, verifyDeskRevision } from './github.js'
+import { REPOSITORY, writePracticePR, inspectPracticePR, inspectPublication, github, verifyDeskRevision } from './github.js'
 import { canReview, reviewChange, deskApproved } from './desk-review.js'
 import { compilePractice } from './compiler.js'
-import { publishedPractice } from './publication.js'
+import { deployedSourceSha, publishedPractice } from './publication.js'
 import { json, digest, readLimited } from '../worker/http.js'
 import { coachProfile, verifyReadySignature } from './auth.js'
 import { researchPractice } from './agent.js'
@@ -12,37 +12,48 @@ import { readPracticeCode } from '../src/domain/practice-code.js'
 
 const PREFIX = '/api/coach'
 const uuid = (value) => /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value || '')
-const publicJob = (job) => ({
-  id: job.id,
-  brief: job.brief,
-  status: job.status,
-  createdAt: job.createdAt,
-  reason: job.reason,
-  revisionFailure: job.revisionFailure,
-  canRetryRevision: job.status === 'attention' && !!job.revisionFeedback && (job.revisionRetries || 0) < 1,
-  progress: job.progress,
-  plan: job.plan,
-  headSha: job.headSha,
-  reviewPractice: job.plan && job.videos ? compilePractice(job).assignment : undefined,
-  deskApproved: deskApproved(job),
-  publishedTitle: job.publishedTitle,
-  issueUrl: job.issueUrl,
-  prUrl: job.prUrl,
-  recipients: job.recipients || [],
-  submitterEmail: job.submitterEmail,
-  practiceUrl: job.practiceUrl,
-  recipientCount: job.recipients?.length || job.recipientCount || 0,
-  notifications: job.delivery?.map(({ channel, status }) => ({
-    channel,
-    status
-  }))
-})
+// Existing receipts retain their live practice and original PR links. An unscoped
+// job predates extraction; its numeric issue and PR IDs belong to openGym.
+const archivedStages = new Set(['queued', 'processing', 'creating_issue', 'creating_pr', 'submitted', 'publishing', 'retrying_revision', 'revising', 'attention'])
+function currentJob(job) {
+  if (!job || job.sourceRepository === REPOSITORY || !archivedStages.has(job.status)) return job
+  return { ...job, status: 'closed', deskApproval: undefined, progress: undefined,
+    reason: 'This request was archived when publishing moved. Start a new request to continue.' }
+}
+const publicJob = (stored) => {
+  const job = currentJob(stored)
+  return {
+    id: job.id,
+    brief: job.brief,
+    status: job.status,
+    createdAt: job.createdAt,
+    reason: job.reason,
+    revisionFailure: job.revisionFailure,
+    canRetryRevision: job.status === 'attention' && !!job.revisionFeedback && (job.revisionRetries || 0) < 1,
+    progress: job.progress,
+    plan: job.plan,
+    headSha: job.headSha,
+    reviewPractice: job.plan && job.videos ? compilePractice(job).assignment : undefined,
+    deskApproved: deskApproved(job),
+    publishedTitle: job.publishedTitle,
+    issueUrl: job.issueUrl,
+    prUrl: job.prUrl,
+    recipients: job.recipients || [],
+    submitterEmail: job.submitterEmail,
+    practiceUrl: job.practiceUrl,
+    recipientCount: job.recipients?.length || job.recipientCount || 0,
+    notifications: job.delivery?.map(({ channel, status }) => ({
+      channel,
+      status
+    }))
+  }
+}
 const configured = (env) =>
   !!(
     env.OPENAI_API_KEY &&
     env.OPENAI_MODEL &&
     (env.COACH_GITHUB_TOKEN || env.COACH_GITHUB_ACCESS_TOKEN) &&
-    /^dafepro\/[A-Za-z0-9_.-]+$/.test(env.COACH_GITHUB_REPOSITORY || '') &&
+    env.COACH_GITHUB_REPOSITORY === REPOSITORY &&
     env.COACH_ACCESS_ISSUER &&
     env.COACH_ACCESS_AUD &&
     env.COACH_REQUESTS
@@ -163,7 +174,7 @@ export class CoachRequests {
         this.running = true
         try {
           const key = `job:${path.slice('/review/'.length)}`
-          const job = await this.ctx.storage.get(key)
+          const job = currentJob(await this.ctx.storage.get(key))
           if (!job) return json({ error: 'Request not found.' }, 404)
           const input = await request.json()
           if (input.action === 'revise' && this.env.COACH_PAUSED?.())
@@ -199,7 +210,7 @@ export class CoachRequests {
       const id = path.slice('/retry/'.length)
       return this.ctx.blockConcurrencyWhile(async () => {
         const key = `job:${id}`,
-          job = await this.ctx.storage.get(key)
+          job = currentJob(await this.ctx.storage.get(key))
         if (!job) return json({ error: 'Request not found.' }, 404)
         if (job.status === 'retrying_revision') return json(publicJob(job))
         if (job.status !== 'attention' || !job.revisionFeedback || (job.revisionRetries || 0) >= 1)
@@ -241,6 +252,7 @@ export class CoachRequests {
           )
         const job = {
           ...input,
+          sourceRepository: REPOSITORY,
           requestHash,
           status: 'queued',
           createdAt: now,
@@ -262,7 +274,7 @@ export class CoachRequests {
       } catch {
         return json({ error: 'Use a valid published practice URL.' }, 400)
       }
-      const job = await this.ctx.storage.get(`job:${id}`)
+      const job = currentJob(await this.ctx.storage.get(`job:${id}`))
       if (
         !job ||
         !['submitted', 'publishing', 'ready', 'notifying', 'notified', 'notification_attention'].includes(job.status)
@@ -301,7 +313,7 @@ export class CoachRequests {
       const source = await fetcher(`${this.env.APP_ORIGIN}/source.html`, {
         signal: AbortSignal.timeout(15000)
       })
-      if (!source.ok || !(await source.text()).includes(`/tree/${input.sourceSha}/training`))
+      if (!source.ok || deployedSourceSha(new TextDecoder().decode(await readLimited(source.body, 65536))) !== input.sourceSha)
         return json({ error: 'The selected application version is not live.' }, 409)
       const response = await fetcher(`${this.env.APP_ORIGIN}/api/catalog`, {
         signal: AbortSignal.timeout(15000)
@@ -355,6 +367,11 @@ export class CoachRequests {
       for (const [key, job] of [...jobs].sort((a, b) => a[1].createdAt - b[1].createdAt)) {
         if (job.createdAt < Date.now() - 30 * 86400000) {
           await this.ctx.storage.delete(key)
+          continue
+        }
+        const migrated = currentJob(job)
+        if (migrated !== job) {
+          await this.ctx.storage.put(key, migrated)
           continue
         }
         if (['processing', 'revising', 'notifying', 'creating_issue'].includes(job.status)) {

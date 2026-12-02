@@ -15,13 +15,13 @@ export function practiceGitHubFixture() {
       })
     if (url.endsWith('/api/catalog'))
       return Response.json({ revision: 'v1', assignments: [] })
-    if (!url.startsWith('https://api.github.com/repos/dafepro/openGym'))
+    if (!url.startsWith('https://api.github.com/repos/dafepro/touchpoint-training'))
       throw new Error('Unexpected network request: ' + url)
     const path = url.slice(
-      'https://api.github.com/repos/dafepro/openGym'.length,
+      'https://api.github.com/repos/dafepro/touchpoint-training'.length,
     )
     if (path.startsWith('/issues?')) return Response.json([])
-    if (path.startsWith('/git/ref/heads/codex/'))
+    if (path === '/git/ref/heads/main')
       return Response.json({ object: { sha: 'a'.repeat(40) } })
     // The fork already has a flat `coach` branch; Git cannot nest refs beneath it.
     if (path === '/git/ref/heads/coach') return Response.json({ object: { sha: 'e'.repeat(40) } })
@@ -56,7 +56,7 @@ export function practiceGitHubFixture() {
     if (path === '/pulls' && method === 'POST') {
       pr = {
         number: 123,
-        html_url: 'https://github.com/dafepro/openGym/pull/123',
+        html_url: 'https://github.com/dafepro/touchpoint-training/pull/123',
         state: 'open',
       }
       return Response.json(pr)

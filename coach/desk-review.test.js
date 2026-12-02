@@ -12,7 +12,7 @@ const pr = {
   state: 'open',
   user: { type: 'Bot', login: 'quicktrack-coach-publisher[bot]' },
   base: { ref: RELEASE_BRANCH, sha: 'b'.repeat(40) },
-  head: { sha: reviewJob.headSha, ref: `coach-practice-${reviewJob.id}`, repo: { full_name: 'dafepro/openGym' } }
+  head: { sha: reviewJob.headSha, ref: `coach-practice-${reviewJob.id}`, repo: { full_name: 'dafepro/touchpoint-training' } }
 }
 const files = [{ filename: PRACTICE_PATH, status: 'modified' }]
 const checks = REQUIRED_CHECKS.map((name) => ({
@@ -33,7 +33,7 @@ function setup(overrides = {}) {
   const env = {
     APP_ORIGIN: 'https://train.quicktrack.cc',
     COACH_GITHUB_TOKEN: 'synthetic',
-    COACH_GITHUB_REPOSITORY: 'dafepro/openGym',
+    COACH_GITHUB_REPOSITORY: 'dafepro/touchpoint-training',
     TEST_FETCH: vi.fn(async (url, options = {}) => {
       expect(options.method || 'GET').toBe('GET')
       if (url.endsWith('/pulls/123')) return Response.json(overrides.pr || pr)
@@ -154,7 +154,7 @@ describe('coach desk review', () => {
       OPENAI_API_KEY: 'synthetic',
       OPENAI_MODEL: 'synthetic',
       COACH_GITHUB_TOKEN: 'synthetic',
-      COACH_GITHUB_REPOSITORY: 'dafepro/openGym',
+      COACH_GITHUB_REPOSITORY: 'dafepro/touchpoint-training',
       COACH_ACCESS_ISSUER: 'https://example.cloudflareaccess.com',
       COACH_ACCESS_AUD: 'synthetic',
       APP_ORIGIN: 'https://train.quicktrack.cc',
@@ -169,4 +169,23 @@ describe('coach desk review', () => {
     expect((await worker.fetch(request, env)).status).toBe(403)
     expect(forward).not.toHaveBeenCalled()
   })
+})
+
+
+it('archives legacy numbers without touching matching PRs or issues in the new repository', async () => {
+  const { queue, env, storage, post } = setup()
+  const legacy = { ...reviewJob, createdAt: Date.now(), prUrl: 'https://github.com/dafepro/openGym/pull/123' }
+  delete legacy.sourceRepository
+  const key = `job:${legacy.id}`
+  await storage.put(key, legacy)
+  const list = async () => (await (await queue.fetch(new Request('https://internal/requests'))).json()).requests[0]
+  expect(await list()).toMatchObject({ status: 'closed', prUrl: legacy.prUrl })
+  expect((await post(input('approve'))).status).toBe(409)
+  expect((await queue.fetch(new Request(`https://internal/retry/${legacy.id}`, { method: 'POST' }))).status).toBe(409)
+  await queue.alarm()
+  expect(await storage.get(key)).toMatchObject({ status: 'closed', prUrl: legacy.prUrl })
+  expect(env.TEST_FETCH).not.toHaveBeenCalled()
+  const practiceUrl = 'https://train.quicktrack.cc/#/shared/already-published'
+  await storage.put(key, { ...legacy, status: 'notified', practiceUrl })
+  expect(await list()).toMatchObject({ status: 'notified', prUrl: legacy.prUrl, practiceUrl })
 })
