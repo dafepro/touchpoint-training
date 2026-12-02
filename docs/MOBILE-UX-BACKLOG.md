@@ -16,7 +16,7 @@ Two independent mobile walkthroughs on December 1, 2026 followed a featured prac
 | 10 | Implemented and verified | Give a player who wants something different a visible way to find a practice from Home. | At 390 × 844, a new player can see a clearly labeled alternative alongside the featured Start action. From there they can get a playable mix or browse individual drills by skill without naming a draft. With a coach assignment or active session, Start or Resume stays primary. |
 | 11 | Implemented and verified | Show the movement for library drills as soon as the player starts work. | In a suggested or self-built practice, Easy touches shows walking with the ball and turning before the edge. Choose a touch sequence shows the four inside touches, sole roll and short dribble. Check the library for empty cues and review setup-first cues against the authored directions. Keep essential side, hold and order visible. Opening and closing the full guide preserves the timer. |
 | 12 | Implemented and verified | Let players choose a focus and judge whether a suggested mix fits their time. | Leave one-tap Surprise me available. A player can optionally request ball control, see whether the proposed drills cover it, and read a duration beside Start. Include known rest. Use a lower bound or “Self-paced” for unmeasured work. When the focus and setup have no match, show which choice the player can change. |
-| 13 | Open | Let players change one drill in a suggested mix and keep a mix they like. | From a three-drill preview, swap one drill while the other two retain their order and targets. Show when there is no compatible replacement. Save the mix before starting it. On a later visit, a player can distinguish two saved mixes by their focus or drill names and reopen the exact saved lineup. |
+| 13 | Implemented and verified | Let players change one drill in a suggested mix and keep a mix they like. | From a three-drill preview, swap one drill while the other two retain their order and targets. Show when there is no compatible replacement. Save the mix before starting it. On a later visit, a player can distinguish two saved mixes by their focus or drill names and reopen the exact saved lineup. |
 
 ## Item 1 verification
 
@@ -91,6 +91,12 @@ Phone walkthroughs at 320 × 740 and 390 × 844 checked Easy touches and Choose 
 Surprise me opens a playable mix immediately. Choose focus offers common skills first and the remaining registered skills under More skills. The preview counts the drills that train the chosen skill and marks each matching row when only part of the lineup qualifies. When nothing fits, the player can change focus or see which setup change would unlock a drill. For example, the published catalog offers a shooting drill with 12 × 8 m of space.
 
 On 320 × 740 and 390 × 844 phones the duration and Start fit on the same line. The estimate counts work for each foot and prescribed rest between sets and drills. Browser checks covered a four-minute timed mix, a five-minute lower bound for mixed timed work and reps, and self-paced work. Both recovery paths led to the displayed drill. A sweep of 544 focus, setup and filter combinations checked the published library's matching and no-match results.
+
+## Item 13 verification
+
+Swap a drill opens the current lineup. Pick a spot to see compatible alternatives and their targets. Replacing a drill keeps the other slots and prescriptions in place. If the spot has no alternative, the player can return to the lineup. Save mix stores the displayed practice in My playbook before the player starts. Saved cards show drill names in order so two versions with the same title can be told apart.
+
+Phone walkthroughs saved a mix, swapped its middle drill, saved the edited mix, and reloaded. Both saved versions reopened with their original targets. Recent stayed empty until a practice was started. The swap sheet returned keyboard focus to the originating control. The published library check covered 815 compatible replacements and 55 slots with no alternative. Phone checks at 320 and 390 pixels also verified that saving left Start in the same position.
 
 ## Visual checks across the backlog
 

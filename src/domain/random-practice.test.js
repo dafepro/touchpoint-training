@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_RANDOM_CONTEXT, generateRandomPractice } from './random-practice.js'
+import { DEFAULT_RANDOM_CONTEXT, generateRandomPractice, mixReplacementOptions, replaceMixDrill } from './random-practice.js'
 import { standardDrills } from './standard-workouts.js'
 import { drillFeasibility } from './metadata.js'
 import { createSession } from './session.js'
+import { readSavedPractices, savePractice } from './practice-builder.js'
+import { practiceDuration } from './practice-preparation.js'
 import { createCustomDrill } from './custom-drills.js'
 
 const context = { setting: 'outdoor', equipment: ['ball', 'cones'], participants: { count: 1, roles: [] }, space: { lengthM: 8, widthM: 6 } }
@@ -225,5 +227,92 @@ describe('random practice proposals', () => {
     const longer = generateRandomPractice(library, { context, seed: 'same', count: 2 })
     const indoors = generateRandomPractice(library, { context: { ...context, setting: 'indoor' }, seed: 'same', count: 1 })
     expect(new Set([first.assignment.id, longer.assignment.id, indoors.assignment.id]).size).toBe(3)
+  })
+})
+
+describe('swapping a single drill from a suggested mix', () => {
+  const timed = (id, seconds, tag) => ({
+    ...sample(id, tag), mode: 'time', durationSec: seconds, sets: 2, side: 'each', restSec: 15,
+  })
+  const video = drill => ({ ...drill, media: { id: drill.id, status: 'approved', path: '/media/' + drill.id } })
+
+  it('preserves the other two occurrences, applies the library prescription, and can restore the original mix', () => {
+    const library = [timed('alpha', 10), timed('bravo', 20), timed('charlie', 30), timed('delta', 40), timed('echo', 50)]
+    const original = generateRandomPractice(library, { context, seed: 'tuesday', count: 3 })
+    const before = structuredClone(original.assignment)
+    const options = mixReplacementOptions(original, 1)
+    expect(options).toHaveLength(2)
+    const edited = replaceMixDrill(original, 1, options[0])
+    expect(original.assignment).toEqual(before)
+    expect(edited.assignment.id).not.toEqual(before.id)
+    expect(edited.assignment.drills[0]).toEqual(before.drills[0])
+    expect(edited.assignment.drills[2]).toEqual(before.drills[2])
+    const changed = edited.assignment.drills[1]
+    expect(changed).toEqual({ ...options[0], id: changed.id })
+    expect(createSession(edited.assignment, { id: 'edited', now: 10 }).rows.filter(row => row.drillId === changed.id)).toHaveLength(4)
+    const timeDifference = (changed.durationSec - before.drills[1].durationSec) * 4
+    expect(practiceDuration(edited.assignment).workSeconds).toBe(practiceDuration(before).workSeconds + timeDifference)
+    const storage = new Map()
+    const saved = { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) }
+    const firstSave = savePractice(saved, 'practices', null, before)
+    savePractice(saved, 'practices', firstSave.source, edited.assignment)
+    expect(readSavedPractices(saved.getItem('practices'))).toEqual([edited.assignment, before])
+    expect(replaceMixDrill(original, 1, options[0]).assignment).toEqual(edited.assignment)
+    const previous = mixReplacementOptions(edited, 1).find(drill => drill.title === before.drills[1].title)
+    expect(replaceMixDrill(edited, 1, previous).assignment).toEqual(before)
+  })
+
+  it('keeps edits across slots and produces the same saved identity regardless of edit order', () => {
+    const library = ['a','b','c','d','e'].map(id => sample(id))
+    const mix = generateRandomPractice(library, { context, seed: 7 })
+    const [a,b] = mixReplacementOptions(mix, 0)
+    const leftFirst = replaceMixDrill(replaceMixDrill(mix, 0, a), 2, b)
+    const rightFirst = replaceMixDrill(replaceMixDrill(mix, 2, b), 0, a)
+    expect(leftFirst.assignment).toEqual(rightFirst.assignment)
+    expect(leftFirst.assignment.drills.map(drill => drill.title)).toEqual([a.title, mix.assignment.drills[1].title, b.title])
+  })
+
+  it('can shuffle back to the generated mix after choosing a different single drill', () => {
+    const ball = sample('control'), movement = sample('balance', 'futbol:balance')
+    const original = generateRandomPractice([ball, movement], { context, seed: 0, count: 1 })
+    expect(original.canShuffle).toBe(false)
+    const edited = replaceMixDrill(original, 0, movement)
+    expect(edited.canShuffle).toBe(true)
+    expect(edited.assignment.title).toBe('Quick movement practice')
+    expect(replaceMixDrill(edited, 0, ball)).toEqual(original)
+  })
+
+  it('offers only spare, playable and feasible video drills that preserve the selected focus', () => {
+    const focus = 'futbol:ball-control'
+    const library = ['a', 'b', 'c', 'd'].map(id => video(sample(id, focus)))
+    const blocked = [
+      video(sample('balance', 'futbol:balance')), sample('no-video'), video({ ...sample('review'), mode: 'watch' }),
+      video(sample('wall', focus, { equipment: ['wall'] })), { ...library[0], id: 'same-content' },
+    ]
+    const mix = generateRandomPractice([...library, ...blocked], { context, focusSkills: [focus], videoOnly: true, seed: 9 })
+    const choices = mixReplacementOptions(mix, 0)
+    expect(choices).toHaveLength(1)
+    expect(library.map(drill => drill.title)).toContain(choices[0].title)
+    const after = replaceMixDrill(mix, 0, choices[0])
+    expect(after.focusDrillIds).toEqual(after.assignment.drills.map(drill => drill.id))
+    expect(after.assignment.title).toBe('Ball control mix')
+    expect(() => replaceMixDrill(mix, 0, blocked[0])).toThrow()
+    expect(() => replaceMixDrill(mix, 0, mix.assignment.drills[0])).toThrow()
+    expect(() => replaceMixDrill(mix, -1, choices[0])).toThrow()
+  })
+
+  it.each([0, 2])('keeps the lineup ordered and updates space warnings after a cooldown swap (seed %i)', seed => {
+    const unknown = sample('unknown-cooldown')
+    delete unknown.metadata.requirements.space
+    const library = [sample('easy-warmup'), sample('middle'), sample('finish-cooldown'), unknown]
+    const mix = generateRandomPractice(library, { context, count: 3, allowUnknownSpace: true, seed })
+    const leftOut = library.find(drill => !mix.assignment.drills.some(item => item.title === drill.title))
+    const at = mix.assignment.drills.findIndex(drill => drill.title.includes('cooldown'))
+    // Both cooldowns are interchangeable at the end, once the regular work is done.
+    expect(leftOut.id).toMatch(/cooldown$/)
+    expect(mixReplacementOptions(mix, 0)).toEqual([])
+    const after = replaceMixDrill(mix, at, leftOut)
+    expect(after.warnings.length).toBe(Number(leftOut.id === unknown.id))
+    expect(after.uncheckedSpaceIds).toEqual(leftOut.id === unknown.id ? [after.assignment.drills[at].id] : [])
   })
 })

@@ -40,6 +40,7 @@ function seededRandom(seed) {
   }
 }
 const phase = drill => /-warmup$/.test(drill.id) ? -1 : /-cooldown$/.test(drill.id) ? 1 : 0
+const matchesFocus = (drill, focus) => focus.length > 0 && canonicalSkillTags(drill.metadata).some(tag => focus.includes(tag))
 const onlyUnknownSpace = issues => issues.length > 0 && issues.every(issue => issue.code === 'unknown-space')
 
 const equipmentNames = { ball: 'a ball', cones: 'cones', wall: 'a wall', goal: 'a goal', ladder: 'a ladder' }
@@ -127,12 +128,11 @@ export function generateRandomPractice(library, {
   if (typeof allowUnknownSpace !== 'boolean') throw new Error('Choose whether to check unmeasured space yourself.')
   const random = seededRandom(seed)
   const focus = normalizeTrainingTags(focusSkills).filter(tag => Object.hasOwn(SKILL_REGISTRY, tag))
-  const matchesFocus = drill => canonicalSkillTags(drill.metadata).some(tag => focus.includes(tag))
   const seen = new Set(), candidates = [], focusDrills = []
   for (const input of library) {
     const drill = validateAssignment({ id: 'candidate', revision: 'v1', title: 'Candidate', status: 'current', drills: [input] }).drills[0]
     if (drill.mode === 'watch') continue
-    if (focus.length && matchesFocus(drill)) focusDrills.push(drill)
+    if (matchesFocus(drill, focus)) focusDrills.push(drill)
     if (videoOnly && !hasDemonstration(drill)) continue
     const key = drillSelectionKey(drill)
     if (seen.has(key)) continue
@@ -183,23 +183,61 @@ export function generateRandomPractice(library, {
   }
   // Retain sensible placement for explicitly identified preparation/recovery items.
   selected.sort((a, b) => phase(a) - phase(b))
-  const skills = [...new Set(selected.flatMap(drill => canonicalSkillTags(drill.metadata)))]
+  return makeMixProposal(selected, {
+    context: checkedContext, seed: String(seed), focusSkills: focus, requestedCount: count,
+    eligibleDrills: eligible.map(item => item.drill), generatorCanShuffle: canShuffle,
+    originalId: id, revision,
+  })
+}
+
+function makeMixProposal(sourceDrills, {
+  context, seed, focusSkills, requestedCount, eligibleDrills, generatorCanShuffle,
+  originalHash, originalId, revision = 'v1',
+}) {
+  const skills = [...new Set(sourceDrills.flatMap(drill => canonicalSkillTags(drill.metadata)))]
   const hasBallWork = skills.some(skill => ballSkills.has(skill))
   let title = hasBallWork ? 'Your soccer mix' : 'Quick movement practice'
-  if (focus.length === 1) title = `${skillLabel(focus[0])} mix`
-  // A setup or target change must not reuse the identity of a different recipe.
-  const recipe = [String(seed), checkedContext, selected]
-  if (focus.length) recipe.push([...focus].sort())
+  if (focusSkills.length === 1) title = `${skillLabel(focusSkills[0])} mix`
+  const recipe = [seed, context, sourceDrills]
+  if (focusSkills.length) recipe.push([...focusSkills].sort())
   const hash = hashText(JSON.stringify(recipe)).toString(36)
-  const drills = selected.map((drill, index) => ({ ...drill, id: `mix-${hash}-${index + 1}` }))
-  const uncheckedSpaceIds = drills.filter(drill => drillFeasibility(drill, checkedContext).issues.some(issue => issue.code === 'unknown-space')).map(drill => drill.id)
+  // Occurrence IDs follow the original slots. Each edited recipe gets a separate
+  // saved practice, and swapping back restores the exact original snapshot.
+  const slotHash = originalHash ?? hash
+  const baseId = originalId ?? `mix-${slotHash}`
+  const id = slotHash === hash ? baseId : `mix-${slotHash}-${hash}`
+  const drills = sourceDrills.map((drill, index) => ({ ...drill, id: `mix-${slotHash}-${index + 1}` }))
+  const uncheckedSpaceIds = drills.filter(drill => drillFeasibility(drill, context).issues.some(issue => issue.code === 'unknown-space')).map(drill => drill.id)
   const warnings = uncheckedSpaceIds.length ? [`Check the space for ${uncheckedSpaceIds.length === 1 ? '1 drill' : `${uncheckedSpaceIds.length} drills`} before starting; their space requirements are not recorded.`] : []
-  const assignment = createPractice(title, drills, { id: id || `mix-${hash}`, revision: revision || 'v1' })
+  const assignment = createPractice(title, drills, { id, revision })
   return {
-    assignment, context: checkedContext, seed: String(seed), skills,
-    focusDrillIds: focus.length ? drills.filter(matchesFocus).map(drill => drill.id) : [],
-    warnings, uncheckedSpaceIds, canShuffle,
-    eligibleCount: eligible.length, requestedCount: count, selectedCount: selected.length,
-    explanation: `${selected.length < count ? `${selected.length} of ${count} requested drills fit. ` : ''}${uncheckedSpaceIds.length ? 'Your gear fits. Check the space needed before starting.' : hasBallWork ? 'Ball skills for your space and gear.' : 'Movement and coordination for your setup.'}`,
+    assignment, context, seed, skills, focusSkills, originalHash: slotHash, originalId: baseId,
+    sourceDrills, eligibleDrills, generatorCanShuffle, canShuffle: generatorCanShuffle || hash !== slotHash,
+    requestedCount, selectedCount: drills.length, eligibleCount: eligibleDrills.length,
+    focusDrillIds: drills.filter(drill => matchesFocus(drill, focusSkills)).map(drill => drill.id),
+    warnings, uncheckedSpaceIds,
+    explanation: `${drills.length < requestedCount ? `${drills.length} of ${requestedCount} requested drills fit. ` : ''}${uncheckedSpaceIds.length ? 'Your gear fits. Check the space needed before starting.' : hasBallWork ? 'Ball skills for your space and gear.' : 'Movement and coordination for your setup.'}`,
   }
+}
+
+export function mixReplacementOptions(proposal, slotIndex) {
+  const { sourceDrills, eligibleDrills, assignment, focusSkills, focusDrillIds } = proposal
+  if (!Number.isInteger(slotIndex) || !sourceDrills[slotIndex]) throw new Error('Choose a drill in this mix to swap.')
+  const inUse = new Set(sourceDrills.map(drillSelectionKey))
+  const keepFocus = focusDrillIds.includes(assignment.drills[slotIndex].id)
+  const earliestPhase = slotIndex > 0 ? phase(sourceDrills[slotIndex - 1]) : -1
+  const latestPhase = slotIndex + 1 < sourceDrills.length ? phase(sourceDrills[slotIndex + 1]) : 1
+  return eligibleDrills.filter(drill =>
+    !inUse.has(drillSelectionKey(drill)) && phase(drill) >= earliestPhase && phase(drill) <= latestPhase &&
+    (!keepFocus || matchesFocus(drill, focusSkills))
+  )
+}
+
+export function replaceMixDrill(proposal, slotIndex, replacement) {
+  const key = drillSelectionKey(replacement)
+  const selected = mixReplacementOptions(proposal, slotIndex).find(drill => drillSelectionKey(drill) === key)
+  if (!selected) throw new Error('Choose an available replacement for this drill.')
+  const lineup = [...proposal.sourceDrills]
+  lineup[slotIndex] = selected
+  return makeMixProposal(lineup, { ...proposal, revision: proposal.assignment.revision })
 }

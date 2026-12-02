@@ -1,7 +1,7 @@
 import { demonstrationThumbnail, isYouTubeMedia } from '../domain/demonstration.js'
 import { useEffect, useId, useRef } from 'react'
 import Icon from './Icon.jsx'
-import { compactTarget } from '../domain/drill-selection.js'
+import { compactTarget, drillSelectionKey } from '../domain/drill-selection.js'
 import { hasDemonstration } from '../domain/drill-library.js'
 
 export function DrillThumbnail({ drill, onClick, disabled, label }) {
@@ -29,10 +29,10 @@ export function DrillThumbnail({ drill, onClick, disabled, label }) {
   </button>
 }
 
-export default function PracticeSequence({ drills = [], onOpenDrill, onWatchDrill, compact = false, focusDrillIds, focusLabel }) {
+export default function PracticeSequence({ drills = [], onOpenDrill, onWatchDrill, compact = false, focusDrillIds, focusLabel, changedDrill }) {
   const sequenceId = useId()
   return <ol className={`qt-drill-list pb-drill-sequence${compact ? ' is-compact' : ''}`} aria-label="Drills in this practice">
-    {drills.map((drill, index) => <li className="qt-drill-row pb-drill-strip" key={drill.id}>
+    {drills.map((drill, index) => <li className="qt-drill-row pb-drill-strip" key={changedDrill === undefined ? drill.id : drillSelectionKey(drill)} data-replaced={drill.id === changedDrill || undefined}>
       <span className="qt-drill-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
       <button type="button" className="pb-drill-name" disabled={!onOpenDrill} onClick={() => onOpenDrill?.(drill, index)} aria-label={`Instructions for ${drill.title}`} aria-describedby={focusDrillIds?.includes(drill.id) ? `${sequenceId}-focus-${index}` : undefined}><strong>{drill.title}</strong><small>{compactTarget(drill)}</small>
         {focusDrillIds?.includes(drill.id) && <span id={`${sequenceId}-focus-${index}`} className="pb-drill-focus"><Icon name="flag" size={12} />{focusLabel}</span>}

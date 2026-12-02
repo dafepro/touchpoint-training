@@ -478,6 +478,38 @@ describe('Playbook connected React flows with durable local storage', () => {
     expect(JSON.parse(localStorage.getItem(`${databaseName}:saved-practices-v1`)).practices[0]).toEqual(saved)
   })
 
+  it('keeps the displayed mix available after a failed save and retries without starting a session', async () => {
+    await load()
+    await user.click(button('Find a practice'))
+    await user.click(screen.getByRole('button', { name: /Surprise me/ }))
+    const proposal = screen.getByRole('region', { name: 'Random practice proposal' })
+    const titles = () => [...proposal.querySelectorAll('.pb-drill-name strong')].map(item => item.textContent)
+    const original = titles()
+    // Another tab writes after this preview opens. An additive save must preserve its snapshot.
+    const key = `${databaseName}:saved-practices-v1`
+    const external = catalog.assignments[0]
+    localStorage.setItem(key, JSON.stringify({ version: 1, practices: [external] }))
+    const storage = window.localStorage
+    const fail = vi.spyOn(window, 'localStorage', 'get').mockReturnValue({
+      getItem: key => storage.getItem(key),
+      setItem: () => { throw new DOMException('Device storage full', 'QuotaExceededError') }
+    })
+    await user.click(button('Save mix'))
+    expect(screen.getByText(/Free some space and try saving this mix again/)).toBeTruthy()
+    expect(button('Save mix').disabled).toBe(false)
+    expect(titles()).toEqual(original)
+    expect(JSON.parse(localStorage.getItem(key)).practices).toEqual([external])
+    fail.mockRestore()
+    await user.click(button('Save mix'))
+    expect(button('Saved to My playbook').getAttribute('aria-disabled')).toBe('true')
+    expect(titles()).toEqual(original)
+    const [mix, preserved] = JSON.parse(localStorage.getItem(key)).practices
+    expect(mix.drills.map(drill => drill.title)).toEqual(original)
+    expect(preserved).toEqual(external)
+    expect((await state()).activeSession).toBeNull()
+    expect((await state()).sessions).toEqual([])
+  })
+
   it('recovers from a random no-match setup and starts exactly the displayed whole proposal', async () => {
     await load()
     await user.click(button('Find a practice'))
