@@ -4,7 +4,7 @@ export const reviewJob = {
   owner: 'a'.repeat(64),
   headSha: 'd'.repeat(40),
   prNumber: 123,
-  prUrl: 'https://github.com/dafepro/openGym/pull/123',
+  prUrl: 'https://github.com/dafepro/touchpoint-training/pull/123',
   status: 'submitted',
   createdAt: 1794860000000,
   recipients: [],

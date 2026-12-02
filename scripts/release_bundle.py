@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 
 FORMAT = 'quicktrack-training-worker-v1'
-REPOSITORY = 'dafepro/openGym'
+REPOSITORY = 'dafepro/touchpoint-training'
 RUNTIME = dict(compatibilityDate='2026-10-03', bindings=['ASSETS', 'TRAINING_CONTENT', 'LOGIN_LIMIT'], workerFirst=True)
 AUDIT = dict(demoIncluded=False, privateContentIncluded=False, sourceMapsIncluded=False)
 REQUIRED = {'worker/index.js', 'assets/index.html', 'assets/source.html',
@@ -61,7 +61,7 @@ def audit_files(files, sha):
     for name, data in files.items():
         if any(marker in data for marker in MARKERS):
             raise ValueError('Release contains demo, private preview or source-map code')
-    source_link = f'https://github.com/{REPOSITORY}/tree/{sha}/training'.encode()
+    source_link = f'https://github.com/{REPOSITORY}/tree/{sha}"'.encode()
     if source_link not in files['assets/source.html']:
         raise ValueError('Source notice does not bind the released revision')
     if not any(re.fullmatch(r'assets/assets/[a-zA-Z0-9_-]+\.js', name) for name in files):
@@ -178,7 +178,7 @@ def build(sha, output):
     # Only the deployable entry is retained; no Wrangler config, diagnostics or local debug map.
     with tempfile.TemporaryDirectory(prefix='training-worker-') as temporary:
         generated = Path(temporary) / 'generated'
-        subprocess.run(['node', str(root.parent / 'node_modules/wrangler/bin/wrangler.js'), 'deploy',
+        subprocess.run(['node', str(root / 'node_modules/wrangler/bin/wrangler.js'), 'deploy',
                         '--dry-run', '--outdir', str(generated), '--minify'], cwd=root, check=True,
                        env=dict(os.environ, WRANGLER_SEND_METRICS='false'))
         entry = generated / 'index.js'

@@ -48,7 +48,7 @@ when they should remain available.
 Run from the repository root with private absolute paths:
 
 ```sh
-node training/scripts/prepare-catalog.mjs /private/location/input.json /private/location/new-edition
+node scripts/prepare-catalog.mjs /private/location/input.json /private/location/new-edition
 ```
 
 The output directory must not exist and its parent must already exist. The tool

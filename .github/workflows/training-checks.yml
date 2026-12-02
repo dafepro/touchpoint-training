@@ -1,0 +1,84 @@
+name: QuickTrack Training checks
+'on':
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: training-checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    name: Verify isolated training app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.0
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install synthetic media test dependency
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: npm ci
+      - run: npm run test:all
+      - name: Verify sample build boundary
+        run: |
+          VITE_TRAINING_DEMO=1 npm run build
+          npm run check:build -- --demo
+      - name: Verify default build excludes sample content
+        env:
+          APP_BUILD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          npm run build
+          npm run check:build
+  browser:
+    name: Playbook browser journeys (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-chromium
+            os: ubuntu-24.04
+            engines: chromium
+            offlineProject: chromium
+            projects: --project=mobile-chromium --project=desktop-chromium --project=reduced-motion --project=compact-mobile --project=short-landscape
+          # Native WebKit provides Safari-platform media and animation timing.
+          # Linux's software WebKit skips complete short composited transitions.
+          - platform: macos-webkit
+            # macOS 14 silently falls back to frozen WebKit r2251.
+            os: macos-26
+            engines: webkit
+            offlineProject: webkit
+            projects: --project=mobile-webkit
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.0
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - name: Install isolated browser engines
+        run: npx playwright install --with-deps ${{ matrix.engines }}
+      - name: Exercise synthetic practice flows
+        run: npm run test:e2e -- ${{ matrix.projects }}
+      - name: Reopen the production app without connectivity
+        run: npm run test:offline -- --project=${{ matrix.offlineProject }}
+      - name: Retain screenshots and failure traces for review
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: playbook-browser-review-${{ matrix.platform }}
+          path: .playwright/
+          retention-days: 7
+          include-hidden-files: true
+          if-no-files-found: warn

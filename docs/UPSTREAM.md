@@ -1,32 +1,5 @@
-# Foundation provenance
+# Uplift and openGym provenance
 
-Reviewed upstream: `dafepro/openGym`, commit
-`8d71dc690173c7bc779b81de494ccd3b69b0e6bd`, production source branch
-`codex/focused-workout-overlay`. This is the revision selected by the inspected
-Uplift deployment pointer during planning; it is not live-deployment evidence.
+Touchpoint Training originated in the `training/` directory of [Uplift](https://github.com/dafepro/openGym), the dafepro fork of Duarte Santos’s [openGym](https://github.com/DuarteSantos8/openGym). The first standalone tree combines the [live source](https://github.com/dafepro/openGym/tree/b0e73c5ca76ce25c39016c9ed529231b8f905126/training) with the [player UX review branch](https://github.com/dafepro/openGym/tree/80d0ef14d/training). Its Git history retains changes to the training subtree. Prior immutable releases remain in the fork.
 
-P0 introduces an independent training package. No workout-engine code has been
-copied yet. React and fake-indexeddb versions match the reviewed upstream lockfile.
-Vite 8.3.5 and Vitest 4.1.12 are scoped compatible updates to resolve the three
-advisories reported against the older upstream development-tool versions. Runtime
-integration deliberately excludes its gym store,
-catalogue, Garmin, account/cloud synchronization, personal uploads and Capacitor.
-
-Unmodified copied files:
-
-| Source | Training destination | License |
-| --- | --- | --- |
-| `frontend/public/fonts/barlow-condensed-latin-600.woff2` | `public/fonts/barlow-condensed-latin-600.woff2` | SIL OFL 1.1 |
-| `frontend/public/fonts/OFL.txt` | `public/fonts/OFL.txt` | Font license text |
-| `LICENSE` | `public/licenses/AGPL-3.0.txt` | Repository license text |
-
-The minimal shell adopts the reviewed Uplift palette and Barlow display identity;
-body text uses system fonts because no Inter font file is present in the reviewed
-public font folder. P0 CSS/components are new and do not copy a whole Uplift screen.
-Future engine adaptations must append exact source paths, behavior changes and
-regression evidence here. Preserve notices and provide source correspondence for
-the exact release when publication is implemented.
-
-No production publishing workflow, Worker or resource contract has been enabled.
-The intended deployment remains a new `quicktrack-training` target through
-`dafepro/deploy`, with its own hostname/bindings and private catalog selection.
+The training UI uses Uplift’s Focus principles for workout controls, timing and logging. Its [soccer drill recommendation engine](RECOMMENDATIONS.md) adapts the fork’s Add exercise ranking. The player runs its own session engine, store and worker at train.quicktrack.cc. The Barlow Condensed font, font license and application license were copied from the fork. See [NOTICE.md](../NOTICE.md) for copyright and attribution.

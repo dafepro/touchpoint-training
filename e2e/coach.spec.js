@@ -99,7 +99,7 @@ test('coach submits recipients and follows research into a reviewable proposal',
       ...requests[0],
       status: 'submitted',
       plan,
-      prUrl: 'https://github.com/dafepro/openGym/pull/123'
+      prUrl: 'https://github.com/dafepro/touchpoint-training/pull/123'
     }
   ]
   await expect(page.getByRole('heading', { name: plan.title, exact: true })).toBeVisible({ timeout: 10000 })
@@ -454,7 +454,7 @@ test('coach access check never flashes the form and returning to an existing req
             status: 'submitted',
             createdAt: Date.now(),
             recipientCount: 0,
-            prUrl: 'https://github.com/dafepro/openGym/pull/123'
+            prUrl: 'https://github.com/dafepro/touchpoint-training/pull/123'
           }
         ],
         coach: { email: 'coach@example.org' }
@@ -495,7 +495,7 @@ test('a failed revision retries its existing request and keeps the same PR and r
       status: 'attention',
       canRetryRevision: true,
       reason: 'Research returned an unfinished response. Your feedback and existing PR are saved.',
-      prUrl: 'https://github.com/dafepro/openGym/pull/39',
+      prUrl: 'https://github.com/dafepro/touchpoint-training/pull/39',
       recipientCount: 1,
       recipients: [{ channel: 'email', address: 'parent@example.org' }]
     }

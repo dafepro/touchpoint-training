@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 from release_bundle import REPOSITORY, verify
 
-BRANCH = 'refs/heads/codex/quicktrack-training-release'
+BRANCH = 'refs/heads/main'
 WORKFLOW_REF = f'{REPOSITORY}/.github/workflows/training-release.yml@{BRANCH}'
 
 
@@ -60,7 +60,7 @@ def publish(directory):
         if (asset.get('state') != 'uploaded' or asset.get('size') != path.stat().st_size
                 or asset.get('digest') != 'sha256:' + expected):
             raise ValueError('Retained release asset digest/size mismatch')
-    pointer = dict(schema=1, app='quicktrack-training', environment='production', variant='training',
+    pointer = dict(schema=1, app='quicktrack-training', environment='production', variant='touchpoint',
                    sha=sha, producer_sha=sha, run_id=run, run_attempt=attempt, release_id=release['id'],
                    bundle_asset_id=assets['worker.tgz']['id'], manifest_asset_id=assets['release-manifest.json']['id'],
                    bundle_sha256=hashlib.sha256(paths[0].read_bytes()).hexdigest(),

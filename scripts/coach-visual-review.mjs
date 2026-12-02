@@ -187,7 +187,7 @@ try {
               brief: 'Preview of the proposal review flow.',
               status: 'submitted',
               recipientCount: 2,
-              issueUrl: 'https://github.com/dafepro/openGym/issues',
+              issueUrl: 'https://github.com/dafepro/touchpoint-training/issues',
               plan: {
                 title: 'Preview · close control, both feet',
                 goal: 'Fast feet. Small, accurate touches.',

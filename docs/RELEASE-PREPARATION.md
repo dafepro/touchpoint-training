@@ -1,15 +1,15 @@
 # QuickTrack Training source releases
 
 The source producer is `.github/workflows/training-release.yml` in
-`dafepro/openGym`. It publishes **public application code only** from
-`codex/quicktrack-training-release`. Private catalogues, videos, source evidence,
+`dafepro/touchpoint-training`. It publishes **public application code only** from
+`main`. Private catalogues, videos, source evidence,
 family access credentials and runtime secrets stay outside this release.
 Deployment and private-content selection belong to `dafepro/deploy`; publishing
 a code release does not deploy it.
 
 ## Trusted workflow
 
-Pushes to the dedicated branch trigger on `training/**` or the producer workflow.
+Pushes to main trigger the source release workflow.
 Owner-only manual dispatch (actor ID `313492551`) is accepted on that same ref,
 when GitHub makes the workflow dispatchable. Both paths require repository
 variable `QUICKTRACK_TRAINING_PUBLISH_ENABLED=true`. The publisher independently
@@ -37,10 +37,7 @@ The job retains the same local files through verification and publication; it
 does not use Actions upload/download artifacts or depend on that storage quota.
 The job has source `contents:write` permission; only its final publication step
 receives `GH_TOKEN` and the existing `DEPLOY_REQUEST_TOKEN` request capability.
-No Cloudflare token, runtime secret or deploy PR App key is provided. Existing
-Uplift workflows, branches and installed self-hosted runner policies are not
-changed. Do not push this work to `codex/focused-workout-overlay`, which has its
-own Uplift release trigger.
+No Cloudflare token, runtime secret or deploy PR App key is provided.
 
 ## Retained artifact contract
 
@@ -58,15 +55,13 @@ The schema-2 manifest contains:
   `ASSETS`, `TRAINING_CONTENT`, `LOGIN_LIMIT`, and `workerFirst:true`.
 - `audit`: `demoIncluded`, `privateContentIncluded`, `sourceMapsIncluded`, all
   false.
-- `source`: repository `dafepro/openGym`, exact revision and
+- `source`: repository `dafepro/touchpoint-training`, exact revision and
   `path:assets/source.html`. The generated notice links corresponding source and
   its archive at that immutable SHA, plus the included AGPL license.
 
 Only `worker/index.js`, the normal built `assets/index.html`, generated
 `assets/source.html`, hashed app assets, the local Barlow font/OFL notice and AGPL
-license are allowlisted. No catalogue JSON, media, environment file, Wrangler
-configuration, source map, link, special file or alternate archive root is
-accepted. Wrangler's local debug map and README are omitted; only its exact
+license are allowlisted. The approved public practice additions and featured pointer are also permitted. The verifier rejects private catalogues, media, environment files, Wrangler configuration, source maps, links, special files and alternate archive roots. Wrangler's local debug map and README are omitted; only its exact
 terminal debug-map reference is removed from the retained Worker entry before
 inventory/hash generation and compiled-entry smoke testing. No executable code
 is modified after those tests. Preview/demo environment modes cannot package a
@@ -77,7 +72,7 @@ expanded.
 After upload, the publisher checks the permanent release identity and both
 asset sizes/digests, writes `deploy-request.json` and records its public pointer
 in the Actions job summary. It submits the standard schema-1
-`quicktrack-training/production/training` pointer through the existing
+`quicktrack-training/production/touchpoint` pointer through the existing
 `dafepro-release-request-v1` issue convention. A request failure leaves the
 immutable release available for recovery from those identities. Central deploy
 independently verifies exact successful workflow/run/attempt, trusted branch
@@ -95,18 +90,17 @@ From the repository root (Node 22, Python 3, ffmpeg installed):
 
 ```sh
 npm ci
-npm --prefix training ci
-npm --prefix training run test:all
-APP_BUILD=$(git rev-parse HEAD) npm --prefix training run build
-APP_BUILD=$(git rev-parse HEAD) npm --prefix training run check:build
+npm run test:all
+APP_BUILD=$(git rev-parse HEAD) npm run build
+APP_BUILD=$(git rev-parse HEAD) npm run check:build
 # Output directory must not already exist; use a location outside the checkout.
-APP_BUILD=$(git rev-parse HEAD) python3 training/scripts/release_bundle.py build \
+APP_BUILD=$(git rev-parse HEAD) python3 scripts/release_bundle.py build \
   "$(git rev-parse HEAD)" /tmp/quicktrack-training-release
-python3 training/scripts/release_bundle.py verify \
+python3 scripts/release_bundle.py verify \
   "$(git rev-parse HEAD)" /tmp/quicktrack-training-release
 ```
 
-`npm --prefix training run test:release` covers exact inventory preservation,
+`npm run test:release` covers exact inventory preservation,
 source revision binding, map/preview/demo/media/catalog/config exclusions,
 symlinks and archive traversal/duplicates, tampering, trusted publication
 identity, immutable upload arguments and retained-asset verification. Publisher
@@ -120,8 +114,6 @@ described in [PRIVATE-HOSTING.md](PRIVATE-HOSTING.md).
 
 ### Verify the first producer run
 
-After creating the dedicated release branch, confirm that GitHub has started a
+After enabling publication for main, verify that GitHub completed the
 `Publish immutable QuickTrack Training Worker` job for the intended full SHA.
-Branch creation alone is not evidence that the path-filtered producer ran. A
-subsequent reviewed change under `training/` can trigger the producer; select
-only the retained release from its completed successful attempt.
+Retain its run and release identities for the central deployment.

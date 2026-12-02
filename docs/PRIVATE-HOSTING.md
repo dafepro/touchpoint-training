@@ -142,12 +142,12 @@ tests; neither is claimed here.
 From the repository root:
 
 ```sh
-npm --prefix training ci
-./training/node_modules/.bin/vitest run --config training/worker/vitest.config.js
-npm --prefix training run build
-npm --prefix training run check:build
+npm ci
+./node_modules/.bin/vitest run --config worker/vitest.config.js
+npm run build
+npm run check:build
 npm ci --ignore-scripts
-WRANGLER_SEND_METRICS=false ./node_modules/.bin/wrangler deploy --dry-run --config training/wrangler.jsonc --outdir training/.private/worker-dry-run
+WRANGLER_SEND_METRICS=false ./node_modules/.bin/wrangler deploy --dry-run --config wrangler.jsonc --outdir .private/worker-dry-run
 ```
 
 The worker suite uses inline, explicitly synthetic catalogue/access values,
@@ -165,7 +165,7 @@ separate from the new training package; this work does not change that lockfile.
 An unconfigured local emulator can exercise health, assets and fail-closed status:
 
 ```sh
-WRANGLER_SEND_METRICS=false ./node_modules/.bin/wrangler dev --local --config training/wrangler.jsonc --ip 127.0.0.1 --port 8787
+WRANGLER_SEND_METRICS=false ./node_modules/.bin/wrangler dev --local --config wrangler.jsonc --ip 127.0.0.1 --port 8787
 curl --fail http://127.0.0.1:8787/api/health
 curl --include http://127.0.0.1:8787/api/auth/session
 ```

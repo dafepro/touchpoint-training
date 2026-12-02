@@ -1,24 +1,16 @@
 # QuickTrack Training
 
-An isolated soccer-training app inside the openGym fork. Today, Practice and
-History connect approved demonstration videos to repetition, timed, each-foot
-and watch-only prescriptions. Playback and set timing remain independent. Local
-resume, partial outcomes, immutable history, export/restore, single-tab ownership
-and interrupted-timer review are implemented.
+The soccer practice app at [train.quicktrack.cc](https://train.quicktrack.cc) lives in `dafepro/touchpoint-training`. It grew out of [Uplift, the openGym fork](https://github.com/dafepro/openGym). Players can follow assigned workouts, build a practice from drills, watch demonstrations and log timed sets or repetitions. History and active sessions stay on the player’s device.
 
-The default build uses the family-access API. The Worker implements signed
-sessions, private catalog delivery and authenticated MP4 range streaming from R2.
-This is implemented source, not a deployed service. Real trainer content,
-configured HTTPS/R2 browser qualification, release publication and physical-phone
-checks remain pending.
+This repository builds the player, Cloudflare Worker and coach service. [dafepro/deploy](https://github.com/dafepro/deploy) manages production infrastructure and deployment. The deployed source notice identifies the exact player revision.
 
 ## Local sample
 
 From the repository root, with Node 22.12+:
 
 ```sh
-npm --prefix training ci
-VITE_TRAINING_DEMO=1 npm --prefix training run dev
+npm ci
+VITE_TRAINING_DEMO=1 npm run dev
 ```
 
 Open `http://127.0.0.1:4173/`. The sample uses visibly synthetic prescriptions and
@@ -33,22 +25,22 @@ connected. See [private hosting](docs/PRIVATE-HOSTING.md) for local Worker check
 ## Verification and builds
 
 ```sh
-npm --prefix training run test:all
-npm --prefix training run build
-npm --prefix training run check:build
-npm --prefix training run test:offline
+npm run test:all
+npm run build
+npm run check:build
+npm run test:offline
 ```
 
 The content-preparation tests need FFmpeg/ffprobe and use only a synthetic clip.
 The isolated `training-checks.yml` PR workflow runs these tests and both build
 guards on a hosted runner with read-only repository permissions. It publishes
 no release and receives no application secrets.
-The independent output is `training/dist/`; no existing Uplift build, Worker,
+The independent output is `dist/`; no existing Uplift build, Worker,
 database or gym integration is modified. For an explicit sample distribution:
 
 ```sh
-VITE_TRAINING_DEMO=1 npm --prefix training run build
-npm --prefix training run check:build -- --demo
+VITE_TRAINING_DEMO=1 npm run build
+npm run check:build -- --demo
 ```
 
 Run the default build and guard again before preparing a release. The sample
@@ -56,7 +48,7 @@ catalog/module and clip are absent from default artifacts; browser URLs/storage
 cannot enable them. `APP_BUILD` may identify a nonsecret build. The production build installs an app-shell service worker and keeps the last
 validated library on this device. Saved progress opens independently of the
 network. Videos and authenticated coach/player requests are not cached. See
-[offline recovery](../docs/decisions/013-playbook-offline-recovery.md) for limits.
+[offline recovery](docs/decisions/013-playbook-offline-recovery.md) for limits.
 
 ## Contracts and operations
 
@@ -66,8 +58,8 @@ network. Videos and authenticated coach/player requests are not cached. See
   MP4s and a child-safe catalog outside Git, with hashes and private provenance.
 - [Private hosting](docs/PRIVATE-HOSTING.md): endpoints, cookies, media registry,
   byte ranges, revocation, configuration and exact limitations.
-- [Release preparation](docs/RELEASE-PREPARATION.md): disabled deploy staging,
-  remaining producer/verifier work and launch/rollback gates.
+- [Release preparation](docs/RELEASE-PREPARATION.md): immutable artifacts,
+  source verification and release requests.
 - [Soccer recommendations](docs/RECOMMENDATIONS.md): versioned skill labels,
   context requirements and explainable drill ranking adapted from the fork's
   Add exercise engine. The ranking core is implemented; suggestion/insertion UI

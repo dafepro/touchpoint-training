@@ -23,13 +23,13 @@ class ReleaseTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.worker, self.assets, self.output = self.root / 'worker', self.root / 'assets', self.root / 'output'
         self.files = {name: b'public code' for name in REQUIRED}
-        self.files['assets/source.html'] = f'<a href="https://github.com/dafepro/openGym/tree/{SHA}/training">Source</a>'.encode()
+        self.files['assets/source.html'] = f'<a href="https://github.com/dafepro/touchpoint-training/tree/{SHA}">Source</a>'.encode()
         self.files['assets/assets/index-Ab123.js'] = b'console.log("public application")'
         for name, data in self.files.items():
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
-        self.environment = dict(GITHUB_SHA=SHA, APP_BUILD=SHA, GITHUB_REPOSITORY='dafepro/openGym',
+        self.environment = dict(GITHUB_SHA=SHA, APP_BUILD=SHA, GITHUB_REPOSITORY='dafepro/touchpoint-training',
                                 GITHUB_REF=publisher.BRANCH, GITHUB_EVENT_NAME='push', GITHUB_RUN_ID='123',
                                 GITHUB_WORKFLOW_REF=publisher.WORKFLOW_REF,
                                 GITHUB_RUN_ATTEMPT='2', QUICKTRACK_TRAINING_PUBLISH_ENABLED='true',
@@ -97,7 +97,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_missing_source_wrong_source_revision_and_symlink_fail(self):
-        for changes in [{'assets/source.html': b'No source'}, {'assets/source.html': b'https://github.com/dafepro/openGym/tree/' + b'b' * 40 + b'/training'}]:
+        for changes in [{'assets/source.html': b'No source'}, {'assets/source.html': b'https://github.com/dafepro/touchpoint-training/tree/' + b'b' * 40}]:
             with self.assertRaises(ValueError):
                 audit_files({**self.files, **changes}, SHA)
         incomplete = dict(self.files)
@@ -174,7 +174,7 @@ class ReleaseTests(unittest.TestCase):
             self.assertIn(str(self.output / 'release-manifest.json'), args)
             self.assertEqual(len(pointer), 13)
             self.assertEqual(pointer['app'], 'quicktrack-training')
-            self.assertEqual(pointer['variant'], 'training')
+            self.assertEqual(pointer['variant'], 'touchpoint')
             self.assertEqual(pointer['producer_sha'], SHA)
             self.assertNotEqual(pointer['bundle_asset_id'], pointer['manifest_asset_id'])
             body = api.call_args.args[2]['body']

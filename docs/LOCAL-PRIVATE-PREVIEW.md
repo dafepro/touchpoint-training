@@ -18,7 +18,7 @@ The catalog follows the existing content schema. Each approved `media.id` has ex
 
 Files must be regular, nonempty files contained under the manifest directory after symlink resolution; catalog files use `.json`, videos `.mp4`. Escapes, files in Git checkouts, duplicate/unused media entries, missing approved videos, and invalid content fail validation. Prepare browser-compatible H.264/AAC MP4s and inspect technique/framing separately; the manifest validator is not a codec or training-content reviewer. Treat bundle files as immutable while the server runs and restart after replacing them.
 
-Run from `training/`, with the environment variable scoped to this one development command:
+Run from the repository root, with the environment variable scoped to this one development command:
 
 ```sh
 TRAINING_PREVIEW_BUNDLE=/absolute/path/outside-git/bundle.json npm run dev -- --port 4175
