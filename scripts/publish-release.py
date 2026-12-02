@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Retain tested training bytes and submit their pointer; never deploy infrastructure."""
+"""Retain verified training assets and record their pointer for central discovery."""
 import argparse
 import hashlib
 import json
@@ -28,12 +28,11 @@ def publication_identity(env):
     return sha, *map(int, ids)
 
 
-def api(path, method='GET', payload=None, token=None):
-    result = subprocess.run(['gh', 'api', path, '--method', method, *(['--input', '-'] if payload is not None else [])],
-                            input=json.dumps(payload) if payload is not None else None, text=True, capture_output=True,
-                            env=dict(os.environ, GH_TOKEN=token or os.environ['GH_TOKEN']))
+def retained_release(tag):
+    result = subprocess.run(['gh', 'api', f'repos/{REPOSITORY}/releases/tags/{tag}'],
+                            text=True, capture_output=True)
     if result.returncode:
-        raise RuntimeError('GitHub release/request failed; inspect permissions and immutable release identity')
+        raise RuntimeError('Could not read the newly published training release')
     return json.loads(result.stdout)
 
 
@@ -48,7 +47,7 @@ def publish(directory):
                     '--target', sha, '--title', f'QuickTrack Training {sha[:12]} ({run}/{attempt})',
                     '--notes', 'Immutable tested public application code. Retain these assets for rollback; never overwrite. Private content is separate.',
                     '--latest=false'], check=True)
-    release = api(f'repos/{REPOSITORY}/releases/tags/{tag}')
+    release = retained_release(tag)
     if release.get('tag_name') != tag or release.get('target_commitish') != sha or release.get('draft') or release.get('prerelease'):
         raise ValueError('Retained release identity mismatch')
     assets = {asset['name']: asset for asset in release['assets']}
@@ -69,14 +68,6 @@ def publish(directory):
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
             summary.write('Retained QuickTrack Training release pointer (public identities only):\n\n```json\n' + json.dumps(pointer, indent=2) + '\n```\n')
-    # The central controller can discover a successful producer and its two public assets.
-    request_token = os.environ.get('DEPLOY_REQUEST_TOKEN')
-    if request_token:
-        result = api('repos/dafepro/deploy/issues', 'POST', {
-            'title': f'Release request: quicktrack-training/production {sha[:12]}',
-            'body': 'dafepro-release-request-v1\n' + json.dumps(pointer, indent=2),
-        }, token=request_token)
-        print(result['html_url'])
     return pointer
 
 

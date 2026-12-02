@@ -33,7 +33,7 @@ class ReleaseTests(unittest.TestCase):
                                 GITHUB_REF=publisher.BRANCH, GITHUB_EVENT_NAME='push', GITHUB_RUN_ID='123',
                                 GITHUB_WORKFLOW_REF=publisher.WORKFLOW_REF,
                                 GITHUB_RUN_ATTEMPT='2', QUICKTRACK_TRAINING_PUBLISH_ENABLED='true',
-                                GH_TOKEN='synthetic-source-token', DEPLOY_REQUEST_TOKEN='synthetic-request-token')
+                                GH_TOKEN='synthetic-source-token')
         self.env = patch.dict(os.environ, self.environment, clear=True)
         self.env.start()
         self.addCleanup(self.env.stop)
@@ -162,10 +162,9 @@ class ReleaseTests(unittest.TestCase):
                                  digest='sha256:' + hashlib.sha256((self.output / name).read_bytes()).hexdigest())
                             for index, name in enumerate(['worker.tgz', 'release-manifest.json'], start=901)])
 
-    def test_publisher_retains_exact_files_then_requests_only_code_pointer(self):
+    def test_publisher_retains_exact_files_and_records_the_code_pointer(self):
         self.make_release()
-        with patch.object(publisher.subprocess, 'run') as command, patch.object(publisher, 'api') as api, patch('builtins.print'):
-            api.side_effect = [self.retained_release(), {'html_url': 'https://github.com/dafepro/deploy/issues/1'}]
+        with patch.object(publisher.subprocess, 'run') as command, patch.object(publisher, 'retained_release', return_value=self.retained_release()) as lookup:
             pointer = publisher.publish(self.output)
             args = command.call_args.args[0]
             self.assertEqual(args[:3], ['gh', 'release', 'create'])
@@ -177,19 +176,18 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(pointer['variant'], 'touchpoint')
             self.assertEqual(pointer['producer_sha'], SHA)
             self.assertNotEqual(pointer['bundle_asset_id'], pointer['manifest_asset_id'])
-            body = api.call_args.args[2]['body']
-            self.assertTrue(body.startswith('dafepro-release-request-v1\n'))
-            self.assertEqual(json.loads(body.split('\n', 1)[1]), pointer)
+            lookup.assert_called_once_with(f'deploy-production-{SHA}-123-2')
+            command.assert_called_once()
             self.assertEqual(json.loads((self.output / 'deploy-request.json').read_text()), pointer)
 
     def test_publisher_finishes_with_verified_pointer_for_central_discovery(self):
         self.make_release()
         summary = self.root / 'summary.md'
-        with patch.dict(os.environ, DEPLOY_REQUEST_TOKEN='', GITHUB_STEP_SUMMARY=str(summary)), \
+        with patch.dict(os.environ, GITHUB_STEP_SUMMARY=str(summary)), \
              patch.object(publisher.subprocess, 'run'), \
-             patch.object(publisher, 'api', return_value=self.retained_release()) as api:
+             patch.object(publisher, 'retained_release', return_value=self.retained_release()) as api:
             pointer = publisher.publish(self.output)
-            api.assert_called_once_with(f'repos/{publisher.REPOSITORY}/releases/tags/deploy-production-{SHA}-123-2')
+            api.assert_called_once_with(f'deploy-production-{SHA}-123-2')
         self.assertEqual(json.loads((self.output / 'deploy-request.json').read_text()), pointer)
         self.assertIn(json.dumps(pointer, indent=2), summary.read_text())
 
@@ -201,7 +199,7 @@ class ReleaseTests(unittest.TestCase):
             command.assert_not_called()
         bad = self.retained_release()
         bad['assets'][0]['digest'] = 'sha256:' + '0' * 64
-        with patch.object(publisher.subprocess, 'run'), patch.object(publisher, 'api', return_value=bad) as api:
+        with patch.object(publisher.subprocess, 'run'), patch.object(publisher, 'retained_release', return_value=bad) as api:
             with self.assertRaises(ValueError):
                 publisher.publish(self.output)
             self.assertEqual(api.call_count, 1)
