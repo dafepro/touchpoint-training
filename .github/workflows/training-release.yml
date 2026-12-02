@@ -52,7 +52,7 @@ jobs:
           python3 scripts/release_bundle.py verify "$GITHUB_SHA" "$RUNNER_TEMP/training-release"
       # One job retains the tested filesystem bytes, independent of Actions artifact quota.
       # No Cloudflare/deploy App credentials are available to this source workflow.
-      - name: Publish retained release and request central deployment
+      - name: Publish retained release for central deployment
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DEPLOY_REQUEST_TOKEN: ${{ secrets.DEPLOY_REQUEST_TOKEN }}

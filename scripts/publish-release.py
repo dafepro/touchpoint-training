@@ -40,8 +40,8 @@ def api(path, method='GET', payload=None, token=None):
 def publish(directory):
     sha, run, attempt = publication_identity(os.environ)
     verify(directory, sha)  # Re-audit retained bytes immediately before giving them publication authority.
-    if not os.environ.get('GH_TOKEN') or not os.environ.get('DEPLOY_REQUEST_TOKEN'):
-        raise ValueError('Source publication and release-request credentials must both be configured')
+    if not os.environ.get('GH_TOKEN'):
+        raise ValueError('The GitHub source publication token must be configured')
     tag = f'deploy-production-{sha}-{run}-{attempt}'
     paths = [directory / 'worker.tgz', directory / 'release-manifest.json']
     subprocess.run(['gh', 'release', 'create', tag, *map(str, paths), '--repo', REPOSITORY,
@@ -69,11 +69,14 @@ def publish(directory):
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
             summary.write('Retained QuickTrack Training release pointer (public identities only):\n\n```json\n' + json.dumps(pointer, indent=2) + '\n```\n')
-    result = api('repos/dafepro/deploy/issues', 'POST', {
-        'title': f'Release request: quicktrack-training/production {sha[:12]}',
-        'body': 'dafepro-release-request-v1\n' + json.dumps(pointer, indent=2),
-    }, token=os.environ['DEPLOY_REQUEST_TOKEN'])
-    print(result['html_url'])
+    # The central controller can discover a successful producer and its two public assets.
+    request_token = os.environ.get('DEPLOY_REQUEST_TOKEN')
+    if request_token:
+        result = api('repos/dafepro/deploy/issues', 'POST', {
+            'title': f'Release request: quicktrack-training/production {sha[:12]}',
+            'body': 'dafepro-release-request-v1\n' + json.dumps(pointer, indent=2),
+        }, token=request_token)
+        print(result['html_url'])
     return pointer
 
 

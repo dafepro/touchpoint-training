@@ -182,9 +182,20 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(json.loads(body.split('\n', 1)[1]), pointer)
             self.assertEqual(json.loads((self.output / 'deploy-request.json').read_text()), pointer)
 
+    def test_publisher_finishes_with_verified_pointer_for_central_discovery(self):
+        self.make_release()
+        summary = self.root / 'summary.md'
+        with patch.dict(os.environ, DEPLOY_REQUEST_TOKEN='', GITHUB_STEP_SUMMARY=str(summary)), \
+             patch.object(publisher.subprocess, 'run'), \
+             patch.object(publisher, 'api', return_value=self.retained_release()) as api:
+            pointer = publisher.publish(self.output)
+            api.assert_called_once_with(f'repos/{publisher.REPOSITORY}/releases/tags/deploy-production-{SHA}-123-2')
+        self.assertEqual(json.loads((self.output / 'deploy-request.json').read_text()), pointer)
+        self.assertIn(json.dumps(pointer, indent=2), summary.read_text())
+
     def test_publisher_refuses_missing_credentials_or_changed_retained_assets(self):
         self.make_release()
-        with patch.dict(os.environ, DEPLOY_REQUEST_TOKEN=''), patch.object(publisher.subprocess, 'run') as command:
+        with patch.dict(os.environ, GH_TOKEN=''), patch.object(publisher.subprocess, 'run') as command:
             with self.assertRaises(ValueError):
                 publisher.publish(self.output)
             command.assert_not_called()
