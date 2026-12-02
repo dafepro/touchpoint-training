@@ -391,7 +391,7 @@ describe('Playbook connected React flows with durable local storage', () => {
     await waitFor(async () => expect((await state()).activeSession?.phase).toBe('working'))
     await fill(screen.getByRole('spinbutton', { name: 'Repetitions completed', exact: true }), '4')
     elapsed += 1000
-    await user.click(button('End set early'))
+    await user.click(button('Log 4 reps'))
     await user.click(button('Record 4 reps'))
     await screen.findByRole('heading', { name: 'Session saved', exact: true })
     const recorded = (await state()).sessions[0]
@@ -504,6 +504,21 @@ describe('Playbook connected React flows with durable local storage', () => {
     expect((await state()).sessions).toEqual([])
   })
 
+  it('records the explicitly logged target once and preserves the next set for a partial count', async () => {
+    const plan = structuredClone(catalog)
+    Object.assign(plan.assignments[0].drills[0], { mode: 'reps', reps: 15, sets: 2, restSec: 30 })
+    await load(plan)
+    await user.click(button('Start practice'))
+    const log = await screen.findByRole('button', { name: 'Log 15 reps' })
+    await act(async () => { fireEvent.click(log); fireEvent.click(log) })
+    await waitFor(async () => expect((await state()).activeSession?.rows.map(row => row.actual)).toEqual([15, null]))
+    await user.click(button('Start set 2'))
+    await user.click(button('Add one repetition'))
+    await user.click(button('Log 1 rep'))
+    await user.click(button('Record 1 rep'))
+    await waitFor(async () => expect((await state()).sessions[0]?.rows.map(row => row.actual)).toEqual([15, 1]))
+  })
+
   it('previews the parent note without recording and shares that exact snapshot', async () => {
     await load()
     await user.click(button('Organizer'))
@@ -512,7 +527,11 @@ describe('Playbook connected React flows with durable local storage', () => {
     await user.click(button('Preview as player'))
     await screen.findByRole('heading', { name: 'Tuesday touches', exact: true })
     expect(button('Start practice').disabled).toBe(true)
-    expect(screen.getByText('Use your left foot first.', { exact: true })).toBeTruthy()
+    expect(screen.queryByText('Use your left foot first.', { exact: true })).toBeNull()
+    await user.click(button('Practice note'))
+    const note = screen.getByRole('dialog', { name: 'Practice note' })
+    expect(within(note).getByText('Use your left foot first.', { exact: true })).toBeTruthy()
+    await user.click(within(note).getByRole('button', { name: 'Close dialog' }))
     expect((await state()).activeSession).toBeNull()
     await user.click(button('Create practice link'))
     const share = screen.getByRole('dialog', { name: 'Share this practice', exact: true })

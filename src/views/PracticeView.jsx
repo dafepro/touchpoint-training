@@ -51,6 +51,7 @@ export default function PracticeView({
   onAdjustRest,
   onStop,
   onRecordStopped,
+  onRecordTarget,
   onUndo,
   onFinish,
   onBack,
@@ -75,12 +76,13 @@ export default function PracticeView({
   const demoKey = `${assignment?.id}:${assignment?.revision}:${drill?.id}`
   const demoVideo = useRef(null)
   const count = drillCount || assignment?.drills?.length || 1
-  const [demoFor, setDemoFor] = useState(null)
+  const [help, setHelp] = useState(null)
   const [fieldMode, setFieldMode] = useState(false)
   const [setsOpen, setSetsOpen] = useState(false)
-  const showDemo = demoFor === demoKey
+  const showDemo = help?.key === demoKey && help.type === 'demo'
+  const showGuide = help?.key === demoKey && help.type === 'guide'
   useEffect(() => {
-    setDemoFor(null)
+    setHelp(null)
     setSetsOpen(false)
     window.scrollTo({ top: 0, behavior: 'instant' })
   }, [demoKey])
@@ -93,11 +95,11 @@ export default function PracticeView({
   // A work countdown may finish on the same tick that help opens. If it
   // advances to rest, that new clock must stay paused behind the video too.
   useEffect(() => {
-    if (showDemo) pauseForHelp()
-  }, [showDemo, phase, practicePaused, restPaused])
+    if (showDemo || showGuide) pauseForHelp()
+  }, [showDemo, showGuide, phase, practicePaused, restPaused])
   const openDemo = () => {
     pauseForHelp()
-    flushSync(() => setDemoFor(demoKey))
+    flushSync(() => setHelp({ key: demoKey, type: 'demo' }))
     demoVideo.current?.play()?.catch(() => {})
   }
   const leaveDrill = () => {
@@ -223,9 +225,6 @@ export default function PracticeView({
       <article className="qt-drill-card">
         <div className="pb-drill-topline">
           <div className="qt-drill-heading">
-            <p className="qt-eyebrow">
-              {reviewOnly ? 'Video' : 'Drill'} {String(drillIndex + 1).padStart(2, '0')}
-            </p>
             <h1>{drill.title}</h1>
           </div>
           {drill.media?.status === 'approved' && (
@@ -284,9 +283,18 @@ export default function PracticeView({
                       : 'Ready'}
           </Badge>
         </div>
-        <ActiveDrillBrief key={demoKey} drill={drill} practiceNote={assignment?.note} handledWarmupCue={drillIndex === 0 ? handledWarmupCue : undefined} />
+        <ActiveDrillBrief
+          key={demoKey}
+          drill={drill}
+          practiceNote={assignment?.note}
+          handledWarmupCue={drillIndex === 0 ? handledWarmupCue : undefined}
+          showCue={!rest && !review}
+          open={showGuide}
+          onOpen={() => { pauseForHelp(); setHelp({ key: demoKey, type: 'guide' }) }}
+          onClose={() => setHelp(null)}
+        />
         {showDemo && (
-          <Dialog title={drill.title} className="qt-video-dialog pb-demo-dialog" onClose={() => setDemoFor(null)}>
+          <Dialog title={drill.title} className="qt-video-dialog pb-demo-dialog" onClose={() => setHelp(null)}>
             <DrillDemonstration
               playerRef={demoVideo}
               media={drill.media}
@@ -405,6 +413,7 @@ export default function PracticeView({
         onAdjustRest={onAdjustRest}
         onStop={onStop}
         onRecordStopped={onRecordStopped}
+        onRecordTarget={onRecordTarget}
         onUndo={onUndo}
         onQuit={onFinish}
         onReviewUnfinished={onReviewUnfinished}

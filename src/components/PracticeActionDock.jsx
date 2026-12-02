@@ -32,6 +32,7 @@ export default function PracticeActionDock({
   onAdjustRest,
   onStop,
   onRecordStopped,
+  onRecordTarget,
   onUndo,
   onQuit,
   restPaused,
@@ -115,7 +116,12 @@ export default function PracticeActionDock({
         : watch
           ? 'Mark reviewed'
           : workForwardLabel
-  const nextLabel = early ? 'End set early' : normalForwardLabel
+  const canLogTarget = recordingReps && String(actualValue) === '0' && !!onRecordTarget
+  let nextLabel = early ? 'End set early' : normalForwardLabel
+  if (canLogTarget || (partialReps && Number(actualValue) > 0)) {
+    const reps = canLogTarget ? drill.reps : Number(actualValue)
+    nextLabel = `Log ${reps} ${reps === 1 ? 'rep' : 'reps'}`
+  }
   const forwardAction = recordPausedTime ? onRecordStopped : onPrimary
   const nextEnabled = (!canStart || recordPausedTime) && !!forwardAction && !disabled
   const requestForward = async () => {
@@ -291,7 +297,13 @@ export default function PracticeActionDock({
           <Icon name="close" size={19} />
           <span>Quit</span>
         </button>
-        <div className="qt-control-context">
+        {canLogTarget ? (
+          <button className="qt-control-context pb-zero-option" type="button" disabled={disabled}
+            aria-label="End set early" onClick={() => setConfirmRow(row.id)}>
+            <strong>{context}</strong><small>End set early</small>
+            {row?.side && <small>{row.side === 'left' ? 'Left foot' : 'Right foot'}</small>}
+          </button>
+        ) : <div className="qt-control-context">
           {rest ? (
             <>
               <small>Up next{!free && !watch && ` · Set ${row?.setNumber || 1} of ${drill?.sets || 1}`}</small>
@@ -299,16 +311,17 @@ export default function PracticeActionDock({
             </>
           ) : <strong key={`${phase}-${currentSetIndex}`}>{context}</strong>}
           {row?.side && <small>{row.side === 'left' ? 'Left foot' : 'Right foot'}</small>}
-        </div>
+        </div>}
         <button
           className="qt-control-edge qt-control-next"
           type="button"
-          onClick={nextEnabled ? requestForward : undefined}
+          onClick={canLogTarget ? onRecordTarget : requestForward}
           disabled={!nextEnabled}
           aria-label={nextLabel}
-          data-partial={early || undefined}
+          data-log-target={canLogTarget || undefined}
+          data-partial={(early && !canLogTarget) || undefined}
         >
-          <Icon name={early ? 'stop' : 'forward'} size={20} />
+          <Icon name={early && !canLogTarget ? 'stop' : 'forward'} size={20} />
           <span>{nextLabel}</span>
         </button>
       </div>

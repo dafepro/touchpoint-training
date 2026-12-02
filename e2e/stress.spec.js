@@ -175,19 +175,14 @@ test('320×568 compact layout retains long text, five digits, and a 12-drill rai
   await page.setViewportSize({ width: 320, height: 568 })
   await installStressCatalog(page, context)
   await noHorizontalOverflow(page)
-  const note = page.locator('.pb-practice-note')
-  await expect(note).toHaveText(parentNote)
-  expect(
-    await page.getByRole('button', { name: 'Start practice', exact: true }).evaluate((button, text) => {
-      const note = [...document.querySelectorAll('.pb-practice-note')].find((item) => item.textContent === text)
-      return !!(button.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING)
-    }, parentNote),
-    'Start remains ahead of arbitrary parent prose'
-  ).toBe(true)
+  const noteTrigger = page.getByRole('button', { name: 'Practice note', exact: true })
+  await expect(page.getByText(parentNote, { exact: true })).toHaveCount(0)
   await screenshot(page, testInfo, 'compact320-long-practice')
-  await note.scrollIntoViewIfNeeded()
+  await noteTrigger.click()
+  await expect(page.getByRole('dialog')).toContainText(parentNote)
   await noHorizontalOverflow(page)
   await screenshot(page, testInfo, 'compact320-long-note')
+  await page.getByRole('button', { name: 'Close dialog' }).click()
   await enterRepBoundary(page)
   await screenshot(page, testInfo, 'compact320-10000-reps')
   await reachTimerBoundary(page)

@@ -1047,6 +1047,7 @@ function TrainingExperienceView({
                   setFinished(null)
                   navigate('today')
                 }}
+                onRecordTarget={readOnly ? undefined : () => recordWork('DONE', { actual: drill.reps })}
                 onRecordStopped={readOnly ? undefined : () => recordWork('DONE')}
                 onReviewUnfinished={readOnly ? undefined : () => send('STOP')}
                 actualValue={actual}

@@ -56,8 +56,9 @@ describe('Playbook whole-practice entry', () => {
     const html = renderToStaticMarkup(
       <TodayView assignment={{ ...assignment, note: 'Small touches, left foot first.' }} preview />
     )
-    expect(html).toContain('Small touches, left foot first.')
-    expect(html.indexOf('Start practice')).toBeLessThan(html.indexOf('Small touches, left foot first.'))
+    expect(html).toContain('Practice note')
+    expect(html).not.toContain('Small touches, left foot first.')
+    expect(html.indexOf('Start practice')).toBeLessThan(html.indexOf('Practice note'))
     expect(renderToStaticMarkup(<TodayView assignment={assignment} />)).not.toContain('pb-practice-note')
   })
   it('reuses exact immutable assignment snapshots and deduplicates repeated editions', () => {

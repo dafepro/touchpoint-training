@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import PracticeSketch from '../components/PracticeSketch.jsx'
 import Disclosure from '../components/Disclosure.jsx'
+import Dialog from '../components/Dialog.jsx'
+import InfoButton from '../components/InfoButton.jsx'
 import Icon from '../components/Icon.jsx'
 import PracticePreparation from '../components/PracticePreparation.jsx'
 import PracticeSequence from '../components/PracticeSequence.jsx'
@@ -30,6 +32,8 @@ export default function TodayView({
   onStar,
   starred = false
 }) {
+  const [noteFor, setNoteFor] = useState(null)
+  const noteKey = JSON.stringify([assignment?.id, assignment?.revision])
   const [detailsOpened, setDetailsOpened] = useState(false)
   const sameEdition =
     !!activeSession &&
@@ -109,10 +113,14 @@ export default function TodayView({
                 {preview ? 'Start practice' : label}
               </Button>
               {assignment.note && (
-                <p className="pb-practice-note">
-                  <Icon name="pencil" size={15} />
-                  <span>{assignment.note}</span>
-                </p>
+                <>
+                  <InfoButton open={noteFor === noteKey} onOpen={() => setNoteFor(noteKey)}>Practice note</InfoButton>
+                  {noteFor === noteKey && (
+                    <Dialog title="Practice note" onClose={() => setNoteFor(null)}>
+                      <p className="pb-practice-note"><span>{assignment.note}</span></p>
+                    </Dialog>
+                  )}
+                </>
               )}
               {compact ? (
                 <Disclosure

@@ -29,6 +29,17 @@ The active drill shows the first movement cues, full written setup, equipment an
 
 Agility foundations shows the coach’s 20–25 minute estimate and the four-minute warm-up before Start. A phone walkthrough checked Back, Resume and Skip to set 1, then confirmed Glute bridges opened at zero of 15 with its mat setup. The timer waits at zero for an explicit start. First touch & close control, which has no warm-up, opened directly on Two-cone control. Browser tests exercise pause, reload, expiry and skip in six layouts and motion configurations. Session tests verify elapsed warm-up time stays out of recorded work. Existing practice passes supply the timing from their note and first drill setup. Without a coach estimate, mixed timed and untimed practices show a lower bound when known and self-paced otherwise.
 
+## Follow-up phone walkthrough
+
+Two independent 390 × 844 walkthroughs covered Agility foundations as a new player and a returning player. Both found the four-minute warm-up, skip and next-set controls. Both had to touch the phone repeatedly or type to log a full set, and both found too much coaching text on the rest screen.
+
+The practice note and full drill guide now open on request. Work shows the immediate movement and any prescribed numeric hold or pause in the directions. Rest keeps the upcoming drill, dose and countdown visible. A player can log the full rep target in one tap from zero. Entering a partial count shows the amount on the log button and asks for confirmation. The counter buttons keep their positions. The second walkthrough identified the two-second hold and the shifting decrement control, which were corrected and checked on the real practice.
+
+Two observations remain open:
+
+- **Recap and History (item 6).** Distinguish full and partial sets, and label measured seconds as timed work when a session also includes reps. The reviewer finished with five full sets and six partial sets and saw “11 / 11 sets recorded.”
+- **End of practice.** Agility foundations prescribes an easy two-minute finish in its note. Surface that instruction after the last set, before the saved recap.
+
 ## Visual checks across the backlog
 
 Keep the paper surfaces, serif headings and soccer field markings. Use terracotta for starting or selecting, green for progress and forward actions, amber for recoverable problems and red for exit or discard. Pair each color with a label or symbol. Use subtle gradients only where they help, such as a hint of more content in a scrolling filter row. Leave space around the cue and the action. Keep targets at least 44 pixels, the dock stable during transitions and focus intact under reduced motion.
