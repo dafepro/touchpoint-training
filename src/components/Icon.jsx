@@ -8,6 +8,7 @@ const paths = {
   share: <><path d="M10 13a5 5 0 0 0 7 .5l3-3a5 5 0 0 0-7-7L11.3 5M14 11a5 5 0 0 0-7-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></>,
   shuffle: <><path d="M3 6h3c4 0 8 12 12 12h3m-4-4 4 4-4 4M3 18h3c1.5 0 3-1.7 4.5-4M14 8c1.4-1.3 2.7-2 4-2h3m-4-4 4 4-4 4"/></>,
   pencil: <><path d="m15 4 5 5M4 20l5-1L21 7a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L5 15Z"/></>,
+  settings: <><path d="M3 6h8m4 0h6M3 12h2m4 0h12M3 18h10m4 0h4" /><circle cx="13" cy="6" r="2" /><circle cx="7" cy="12" r="2" /><circle cx="15" cy="18" r="2" /></>,
   filter: <><path d="M4 6h16M7 12h10M10 18h4"/></>,
   up: <path d="m6 15 6-6 6 6"/>,
   down: <path d="m6 9 6 6 6-6"/>,

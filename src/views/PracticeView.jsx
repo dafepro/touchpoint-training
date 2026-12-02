@@ -5,7 +5,8 @@ import Icon from '../components/Icon.jsx'
 import DrillDemonstration from '../components/DrillDemonstration.jsx'
 import PracticeDrillPicker from '../components/PracticeDrillPicker.jsx'
 import PracticeActionDock from '../components/PracticeActionDock.jsx'
-import CoachingBrief from '../components/CoachingBrief.jsx'
+import { ActiveDrillBrief } from '../components/CoachingBrief.jsx'
+import FieldControls from '../components/FieldControls.jsx'
 import Dialog from '../components/Dialog.jsx'
 import Reveal from '../components/Reveal.jsx'
 import SessionRecap from '../components/SessionRecap.jsx'
@@ -70,6 +71,7 @@ export default function PracticeView({
   const demoVideo = useRef(null)
   const count = drillCount || assignment?.drills?.length || 1
   const [demoFor, setDemoFor] = useState(null)
+  const [fieldMode, setFieldMode] = useState(false)
   const [setsOpen, setSetsOpen] = useState(false)
   const showDemo = demoFor === demoKey
   useEffect(() => {
@@ -192,6 +194,18 @@ export default function PracticeView({
             })}
           />
         )}
+        {drill.mode !== 'watch' && (
+          <FieldControls
+            large={fieldMode}
+            onLarge={setFieldMode}
+            phase={phase}
+            paused={rest ? restPaused : paused}
+            seconds={remainingSeconds}
+            countdown={rest || drill.mode === 'time'}
+            identity={`${drill.id}:${currentSetIndex}`}
+            active={phase !== 'complete' && !disabled}
+          />
+        )}
       </header>
       <article className="qt-drill-card">
         <div className="pb-drill-topline">
@@ -257,16 +271,7 @@ export default function PracticeView({
                       : 'Ready'}
           </Badge>
         </div>
-        {assignment?.note && (
-          <p className="pb-practice-focus" aria-label="Practice focus">
-            <Icon name="star" size={15} />
-            <span>{assignment.note}</span>
-          </p>
-        )}
-        <CoachingBrief drill={drill} />
-        {drill.media?.status !== 'approved' && (
-          <p className="qt-instructions-only">Written instructions · no demonstration video</p>
-        )}
+        <ActiveDrillBrief key={demoKey} drill={drill} practiceNote={assignment?.note} />
         {showDemo && (
           <Dialog title={drill.title} className="qt-video-dialog pb-demo-dialog" onClose={() => setDemoFor(null)}>
             <DrillDemonstration
@@ -305,19 +310,16 @@ export default function PracticeView({
               <button
                 type="button"
                 className="qt-set-disclosure"
-                aria-expanded={sets.length <= 6 || setsOpen}
+                aria-expanded={setsOpen}
                 aria-controls="current-set-details"
-                onClick={() => {
-                  if (sets.length > 6) setSetsOpen((value) => !value)
-                }}
-                disabled={sets.length <= 6}
+                onClick={() => setSetsOpen((value) => !value)}
               >
                 <span>
                   Set progress · {sets.filter((set) => set.status === 'done').length} / {sets.length}
                 </span>
                 <Icon name="arrow" size={15} />
               </button>
-              <Reveal open={sets.length <= 6 || setsOpen} id="current-set-details">
+              <Reveal open={setsOpen} id="current-set-details">
                 <ol
                   className="qt-set-progress"
                   aria-label={reviewOnly ? 'Review progress' : freeDrill ? 'Drill progress' : 'Set progress'}
@@ -367,6 +369,8 @@ export default function PracticeView({
         )}
       </article>
       <PracticeActionDock
+        fieldMode={fieldMode}
+        onStandardDisplay={() => setFieldMode(false)}
         drill={drill}
         drillIndex={drillIndex}
         drillCount={count}

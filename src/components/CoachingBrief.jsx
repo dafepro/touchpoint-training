@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import Reveal from './Reveal.jsx'
 import Icon from './Icon.jsx'
+import Disclosure from './Disclosure.jsx'
 
 const label = value => { const text = value.replace(/^futbol:/, '').replace(/[-_]/g, ' '); return text.charAt(0).toUpperCase() + text.slice(1) }
 
@@ -16,13 +17,50 @@ export function coachingBrief(drill) {
   const focus = lines.filter(line => /^(Focus:\s*|Keep |Focus on |Aim for |Remember )/i.test(line))
   const steps = lines.filter(line => !credit.includes(line) && !focus.includes(line) && !reminders.includes(line))
   const requirements = drill.metadata?.requirements
-  const setup = [...writtenSetup.map(line => line.replace(/^Setup:\s*/i, '')), ...(requirements?.equipment || []).map(label)]
-  if (requirements?.space) setup.push(`${requirements.space.lengthM} × ${requirements.space.widthM} m`)
-  return { steps, focus: focus.map(line => line.replace(/^Focus:\s*/i, '')), credit, setup, reminders }
+  const setup = writtenSetup.map(line => line.replace(/^Setup:\s*/i, ''))
+  const kit = (requirements?.equipment || []).map(label)
+  if (requirements?.space) kit.push(`${requirements.space.lengthM} × ${requirements.space.widthM} m`)
+  return { steps, focus: focus.map(line => line.replace(/^Focus:\s*/i, '')), credit, setup, kit, reminders }
+}
+
+// The active player needs the movement and setup together. The preview below
+// keeps the complete drill available for planning and coach review.
+export function ActiveDrillBrief({ drill, practiceNote }) {
+  const { steps, focus, setup, kit, credit, reminders } = coachingBrief(drill)
+  const [cue, secondCue, ...remaining] = steps.length ? steps : focus
+  const focusNotes = steps.length ? focus : []
+  return (
+    <div className="pb-active-brief">
+      {cue && (
+        <section className="pb-movement">
+          <h2>{steps.length ? 'Do the drill' : 'Focus'}</h2>
+          <p>{cue}</p>
+          {secondCue && <p>{secondCue}</p>}
+        </section>
+      )}
+      {(setup.length > 0 || kit.length > 0) && (
+        <section className="pb-active-setup">
+          <h2>Setup</h2>
+          {setup.map((text, index) => <p key={index}>{text}</p>)}
+          {kit.length > 0 && <small>{kit.join(' · ')}</small>}
+        </section>
+      )}
+      {(remaining.length > 0 || focusNotes.length > 0 || practiceNote || credit.length > 0 || reminders.length > 0) && (
+        <Disclosure summary="Drill details">
+          {remaining.length > 0 && <ul>{remaining.map((line, index) => <li key={index}>{line}</li>)}</ul>}
+          {focusNotes.length > 0 && <section><h3>Focus</h3><p>{focusNotes.join(' ')}</p></section>}
+          {practiceNote && <section><h3>Practice note</h3><p>{practiceNote}</p></section>}
+          {reminders.length > 0 && <p>{reminders.join(' ')}</p>}
+          {credit.length > 0 && <p>{credit.join(' ')}</p>}
+        </Disclosure>
+      )}
+    </div>
+  )
 }
 
 export default function CoachingBrief({ drill }) {
-  const { steps, focus, credit, setup, reminders } = coachingBrief(drill)
+  const { steps, focus, credit, setup: writtenSetup, kit, reminders } = coachingBrief(drill)
+  const setup = [...writtenSetup, ...kit]
   const [notesOpen, setNotesOpen] = useState(false)
   const notesId = useId()
   useEffect(() => setNotesOpen(false), [drill.id])

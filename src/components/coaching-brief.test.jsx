@@ -9,7 +9,7 @@ describe('instruction-first practice', () => {
   })
   it('separates supplied cues and credit without inventing coaching or equipment', () => {
     const drill = { instructions: 'Roll the ball. Keep it close. Demonstration: Coach.' }
-    expect(coachingBrief(drill)).toEqual({ steps: ['Roll the ball.'], focus: ['Keep it close.'], credit: ['Demonstration: Coach.'], setup: [], reminders: [] })
+    expect(coachingBrief(drill)).toEqual({ steps: ['Roll the ball.'], focus: ['Keep it close.'], credit: ['Demonstration: Coach.'], setup: [], kit: [], reminders: [] })
   })
   it('gives a player’s written setup its own place instead of mixing it into drill steps', () => {
     expect(coachingBrief({ instructions: 'Setup: Ball and two markers.\n\nTap between your feet.\nKeep it close.' })).toMatchObject({

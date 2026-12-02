@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import FieldControls from './FieldControls.jsx'
 import Dialog from './Dialog.jsx'
 import '../styles/field-mode.css'
 import Icon from './Icon.jsx'
@@ -11,6 +10,8 @@ import '../styles/playbook-workout.css'
 // All work actions share one stable surface. Completing a set records actual
 // work; navigating or pausing never grants completion of the target.
 export default function PracticeActionDock({
+  fieldMode = false,
+  onStandardDisplay,
   drill,
   drillIndex = 0,
   drillCount = 1,
@@ -38,7 +39,6 @@ export default function PracticeActionDock({
   actualValue,
   onActualChange
 }) {
-  const [fieldMode, setFieldMode] = useState(false)
   const [confirmRow, setConfirmRow] = useState(null)
   const panelRef = useRef(null)
   const focusedControl = useRef(null)
@@ -185,36 +185,27 @@ export default function PracticeActionDock({
       data-target-met={(recordingReps && Number(actualValue) >= drill.reps) || undefined}
       aria-label="Practice controls"
     >
-      {!watch && (
-        <FieldControls
-          large={fieldMode}
-          onLarge={setFieldMode}
-          phase={phase}
-          paused={!!paused}
-          seconds={remainingSeconds}
-          countdown={rest || drill?.mode === 'time'}
-          identity={`${drill?.id}:${currentSetIndex}`}
-          active={!complete && !disabled}
-        />
-      )}
       {fieldMode && (
-        <p className="pb-field-phase" key={`${phase}-${paused}`}>
-          {review
-            ? 'CHECK & RECORD'
-            : rest
-              ? paused
-                ? 'REST PAUSED'
-                : 'REST'
-              : working
+        <div className="pb-field-banner">
+          <p className="pb-field-phase" key={`${phase}-${paused}`}>
+            {review
+              ? 'CHECK & RECORD'
+              : rest
                 ? paused
-                  ? 'PAUSED'
-                  : 'WORK'
-                : complete
-                  ? 'RECORDED'
-                  : paused
+                  ? 'REST PAUSED'
+                  : 'REST'
+                : working
+                  ? paused
                     ? 'PAUSED'
-                    : 'READY'}
-        </p>
+                    : 'WORK'
+                  : complete
+                    ? 'RECORDED'
+                    : paused
+                      ? 'PAUSED'
+                      : 'READY'}
+          </p>
+          <button type="button" onClick={onStandardDisplay}>Standard display</button>
+        </div>
       )}
       <div className="qt-control-top">
         <div className="qt-control-readout">

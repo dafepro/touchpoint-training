@@ -37,6 +37,7 @@ describe('screen awake lifecycle', () => {
     const props = { ...state, large: false, onLarge: vi.fn(), active: true }
     const view = render(<FieldControls {...props} />)
     expect(request).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Field settings' }))
     fireEvent.click(screen.getByRole('button', { name: 'Keep screen awake' }))
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Screen kept awake'))
     expect(request).toHaveBeenCalledWith('screen')
@@ -55,6 +56,7 @@ describe('screen awake lifecycle', () => {
       }
     })
     const view = render(<FieldControls {...state} active onLarge={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Field settings' }))
     fireEvent.click(screen.getByRole('button', { name: 'Keep screen awake' }))
     view.unmount()
     resolve({ release })
@@ -63,11 +65,13 @@ describe('screen awake lifecycle', () => {
   it('reports unsupported and denied requests accurately', async () => {
     vi.stubGlobal('navigator', {})
     const view = render(<FieldControls {...state} active onLarge={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Field settings' }))
     fireEvent.click(screen.getByRole('button', { name: 'Keep screen awake' }))
     expect(screen.getByRole('status').textContent).toContain('unsupported')
     view.unmount()
     vi.stubGlobal('navigator', { wakeLock: { request: vi.fn().mockRejectedValue(new Error('denied')) } })
     render(<FieldControls {...state} active onLarge={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Field settings' }))
     fireEvent.click(screen.getByRole('button', { name: 'Keep screen awake' }))
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('unavailable'))
   })
@@ -81,6 +85,7 @@ describe('browser resource cleanup', () => {
     const request = vi.fn().mockResolvedValue(held)
     vi.stubGlobal('navigator', { wakeLock: { request } })
     render(<FieldControls {...state} active onLarge={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Field settings' }))
     fireEvent.click(screen.getByRole('button', { name: 'Keep screen awake' }))
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Screen kept awake'))
     visibility = 'hidden'
@@ -117,6 +122,7 @@ describe('browser resource cleanup', () => {
     vi.stubGlobal('AudioContext', Audio)
     const view = render(<FieldControls {...state} active onLarge={() => {}} />)
     expect(Audio).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Field settings' }))
     fireEvent.click(screen.getByRole('button', { name: 'Audible cues' }))
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Sound ready'))
     expect(oscillators).toHaveLength(2)

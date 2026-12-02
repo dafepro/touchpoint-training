@@ -2,11 +2,11 @@ import { test, expect, capture, noHorizontalOverflow, catalog } from './fixtures
 
 test('field display keeps explicit recording and pause controls reachable', async ({ page }, testInfo) => {
   await page.getByRole('button', { name: 'Start practice', exact: true }).click()
-  await page.getByText('Field settings', { exact: true }).click()
+  await page.getByRole('button', { name: 'Field settings', exact: true }).click()
   await page.getByRole('button', { name: 'Large display', exact: true }).click()
   await page.getByRole('button', { name: 'Audible cues', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Audible cues', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await page.getByText('Field settings', { exact: true }).click()
+  await page.getByRole('button', { name: 'Close dialog', exact: true }).click()
   const dock = page.getByRole('region', { name: 'Practice controls' })
   await expect(dock).toHaveAttribute('data-field', 'true')
   await expect(dock.getByText('WORK', { exact: true })).toBeVisible()
@@ -68,4 +68,41 @@ test('rest names the immediate drill and set and starts only that work', async (
   await button('Start set 1').click()
   await expect(dock).toHaveAttribute('data-phase', 'working')
   await expect(dock.getByRole('spinbutton')).toHaveValue('0')
+})
+
+test('the active cue, setup, demo and counter fit together and stay put under video help', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const plan = structuredClone(catalog)
+  const assignment = plan.assignments.find((item) => item.id === plan.currentAssignmentId)
+  assignment.note = 'Use the entire practice area and move carefully. '.repeat(8).trim()
+  Object.assign(assignment.drills[0], {
+    instructions: 'Setup: Put two cones on a clear patch of ground. Leave space on either side of the cones.\nTap the ball between your feet. Turn at the cone. Repeat on the other foot.\nFocus: Keep each touch close.',
+    mode: 'reps', reps: 15, sets: 2, restSec: 30
+  })
+  await page.route('**/api/catalog', (route) => route.fulfill({ json: plan }))
+  await page.reload()
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  await button('Start practice').click()
+  const dock = page.getByRole('region', { name: 'Practice controls' })
+  await expect(dock).toHaveAttribute('data-phase', 'working')
+  await expect(page.locator('[data-motion-snapshot], .qt-content-enter, .qt-dock-enter')).toHaveCount(0)
+  const cue = page.getByText('Tap the ball between your feet.', { exact: true })
+  const cueTop = (await cue.boundingBox()).y
+  const dockTop = (await dock.boundingBox()).y
+  for (const element of [cue, page.locator('.pb-active-setup'), button('Watch demonstration'), page.getByLabel('Practice targets')]) {
+    const box = await element.boundingBox()
+    expect(box.y).toBeGreaterThanOrEqual(0)
+    expect(box.y + box.height).toBeLessThanOrEqual(dockTop)
+  }
+  await expect(button('Add one repetition')).toBeInViewport({ ratio: 1 })
+  await expect(button('Drill details')).toHaveAttribute('aria-expanded', 'false')
+  await button('Watch demonstration').click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  expect(Math.abs((await cue.boundingBox()).y - cueTop)).toBeLessThanOrEqual(1)
+  await button('Close dialog').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(Math.abs((await cue.boundingBox()).y - cueTop)).toBeLessThanOrEqual(1)
+  await button('Drill details').click()
+  await expect(page.getByRole('heading', { name: 'Practice note' })).toBeVisible()
+  await expect(page.getByText('Repeat on the other foot.', { exact: true })).toBeVisible()
 })
