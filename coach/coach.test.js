@@ -1,3 +1,4 @@
+import tenets from './product-tenets.json' with { type: 'json' }
 import { practiceGitHubFixture } from './test-provider.js'
 import { describe, expect, it, vi } from 'vitest'
 import worker, { CoachRequests } from './worker.js'
@@ -228,6 +229,8 @@ describe('coach brief and recipient boundaries', () => {
     expect(JSON.stringify(calls)).not.toContain('parent@example.org')
     expect(JSON.stringify(calls)).not.toContain('555 123')
     const search = JSON.parse(calls[1].body)
+    expect(search.instructions).toContain(tenets.informationHiding)
+    expect(JSON.parse(calls[2].body).instructions).toContain(tenets.informationHiding)
     expect(search.max_tool_calls).toBe(3)
     expect(search.store).toBe(false)
     expect(JSON.parse(calls[2].body).tools).toBeUndefined()

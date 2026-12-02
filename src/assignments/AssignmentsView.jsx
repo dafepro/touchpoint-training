@@ -5,7 +5,7 @@ import Reveal from '../components/Reveal.jsx'
 import PracticeSketch from '../components/PracticeSketch.jsx'
 import PracticePreparation from '../components/PracticePreparation.jsx'
 import { SessionDetail } from '../views/HistoryDetails.jsx'
-import { Button, Notice, prescriptionLabel, countLabel, isVideoReview, isSelfPacedPractice } from '../components/ui.jsx'
+import { Button, LoadingState, Notice, prescriptionLabel, countLabel, isVideoReview, isSelfPacedPractice } from '../components/ui.jsx'
 import { consent } from './model.js'
 import useAssignments from './useAssignments.js'
 import { journalGroups, journalKey, matchingSessions } from './journal.js'
@@ -116,7 +116,8 @@ function PracticeAssignment({
   activeSession,
   onResume,
   onRepeat,
-  completion
+  completion,
+  home = false
 }) {
   const [feedback, setFeedback] = useState('')
   const matches = matchingSessions(record, sessions)
@@ -127,40 +128,23 @@ function PracticeAssignment({
       aria-label={record.practice.title}
     >
       {!completion && (
-        <>
-          <div className="pb-assignment-hero">
-            <div>
-              <div className="pb-assignment-meta">
-                <span className="pb-state-chip" role="status">
-                  {stateLabel[record.status]}
-                </span>
-                {record.due && <time dateTime={record.due}>Due {date(`${record.due}T12:00:00`)}</time>}
-              </div>
-              <h2>{record.practice.title}</h2>
-              <p className="pb-assignment-person">
-                <Icon name="user" size={16} />
-                {coach ? record.email : record.coachEmail}
-              </p>
-              <PracticePreparation practice={record.practice} compact />
+        <div className="pb-assignment-hero">
+          <div>
+            <div className="pb-assignment-meta">
+              <span className="pb-state-chip" role="status">
+                {home && record.status === 'accepted' ? 'Assigned practice' : stateLabel[record.status]}
+              </span>
+              {record.due && <time dateTime={record.due}>Due {date(`${record.due}T12:00:00`)}</time>}
             </div>
-            {!coach && <PracticeSketch />}
+            <h2>{record.practice.title}</h2>
+            <p className="pb-assignment-person">
+              <Icon name="user" size={16} />
+              {coach ? record.email : record.coachEmail}
+            </p>
+            <PracticePreparation practice={record.practice} compact />
           </div>
-          <Disclosure summary={`${record.practice.drills.length} drills · Preparation`}>
-            <PracticePreparation practice={record.practice} />
-            <ol className="pb-assignment-drills">
-              {record.practice.drills.map((d) => (
-                <li key={d.id}>
-                  <strong>{d.title}</strong>
-                  <span>
-                    {prescriptionLabel(d)}
-                    {d.restSec > 0 ? ` · ${d.restSec}s rest` : ''}
-                  </span>
-                  <p>{d.instructions}</p>
-                </li>
-              ))}
-            </ol>
-          </Disclosure>
-        </>
+          {!coach && <PracticeSketch />}
+        </div>
       )}
       {!coach && record.status === 'pending' && (
         <div className="pb-assignment-accept">
@@ -188,6 +172,23 @@ function PracticeAssignment({
           )}
           <Submission record={record} sessions={sessions} busy={busy} mutate={mutate} />
         </>
+      )}
+      {!completion && (
+        <Disclosure summary={`${record.practice.drills.length} drills · Preparation`}>
+          <PracticePreparation practice={record.practice} />
+          <ol className="pb-assignment-drills">
+            {record.practice.drills.map((d) => (
+              <li key={d.id}>
+                <strong>{d.title}</strong>
+                <span>
+                  {prescriptionLabel(d)}
+                  {d.restSec > 0 ? ` · ${d.restSec}s rest` : ''}
+                </span>
+                <p>{d.instructions}</p>
+              </li>
+            ))}
+          </ol>
+        </Disclosure>
       )}
       {record.result && <ResultEntry record={record} />}
       {coach && record.status === 'submitted' && (
@@ -223,6 +224,22 @@ function PracticeAssignment({
   )
 }
 
+function ResumePractice({ session, onResume, disabled }) {
+  const row = session.rows.find((item) => item.id === session.currentRowId)
+  const drill = row && session.assignment.drills.find((item) => item.id === row.drillId)
+  const review = isVideoReview(session.assignment)
+  const context = session.phase === 'warmup' ? 'Warm-up' : drill?.title
+  return (
+    <article className="pb-assignment-card pb-home-resume" aria-label="Practice in progress">
+      <div><span className="pb-state-chip">In progress</span><h2>{session.assignment.title}</h2></div>
+      {context && <p>{context}{session.phase !== 'warmup' && drill?.sets > 1 && ` · Set ${row.setNumber} of ${drill.sets}`}</p>}
+      <Button className="pb-assignment-start" icon="play" onClick={onResume} disabled={disabled}>
+        {review ? 'Resume review' : 'Resume practice'}
+      </Button>
+    </article>
+  )
+}
+
 export default function AssignmentsView({
   coach = false,
   practices = [],
@@ -235,7 +252,7 @@ export default function AssignmentsView({
   fallback = null,
   focusId = null
 }) {
-  const { records, loading, signedIn, error, auth, busy, refresh, mutate } = useAssignments(coach)
+  const { records, loading, signedIn, wasConnected, error, auth, busy, refresh, mutate } = useAssignments(coach)
   const [email, setEmail] = useState(''),
     [due, setDue] = useState(''),
     [selected, setSelected] = useState('')
@@ -280,17 +297,81 @@ export default function AssignmentsView({
       onResume={onResume}
       onRepeat={() => repeat(record)}
       completion={completion}
+      home={embedded}
     />
   )
+  const playerJournal = !coach && journal.length > 0 && (
+    <section className="pb-practice-journal" aria-label="Practice journal">
+      <h2>Practice journal</h2>
+      {journal.map((group) => (
+        <Disclosure
+          key={group[0].id}
+          summary={
+            <span>
+              <strong>{group[0].practice.title}</strong>
+              <small>
+                {date(group[0].result?.sentAt || group[0].createdAt)} · {stateLabel[group[0].status]}
+              </small>
+            </span>
+          }
+          defaultOpen={!embedded && journal.length === 1}
+        >
+          <div className="pb-journal">
+            {group.map((r) => (
+              <ResultEntry key={r.id} record={r} />
+            ))}
+          </div>
+        </Disclosure>
+      ))}
+    </section>
+  )
+  if (embedded) {
+    const lead = current.find((record) => record.status === 'accepted' && !matchingSessions(record, sessions).length)
+      || current.find((record) => record.status === 'pending') || current[0]
+    const other = activeSession ? current : current.filter((record) => record !== lead)
+    const reconnect = wasConnected && !signedIn && !loading
+    return (
+      <section className="pb-assignments pb-assignments--embedded" aria-label="Coach assignments">
+        {activeSession ? (
+          <ResumePractice session={activeSession} onResume={onResume} disabled={disabled} />
+        ) : loading && wasConnected ? (
+          <LoadingState label="Checking coach assignments" />
+        ) : lead ? card(lead) : fallback}
+        {signedIn && error && <Notice title="Assignment update needs attention" tone="warning">{error}</Notice>}
+        {reconnect && (auth ? (
+          <a className="pb-account-link" href="/api/player/login">Reconnect coach assignments <Icon name="arrow" size={16} /></a>
+        ) : (
+          <Notice title="Coach assignments unavailable" tone="warning" action="Retry connection" onAction={refresh} />
+        ))}
+        {!(reconnect && auth) && (
+          <Disclosure className="pb-home-coach"
+            summary={other.length ? `${activeSession ? 'Coach assignments' : 'Other assignments'} · ${other.length}` : 'Coach assignments'}>
+            {other.length > 0 && <div className="pb-assignment-stack">{other.map((record) => card(record))}</div>}
+            {loading ? <span role="status">Loading assignments…</span> : signedIn ? (
+              <>
+                {!current.length && !journal.length && <p>No coach assignments yet.</p>}
+                <button className="pb-info-trigger" type="button" disabled={busy} onClick={refresh}>
+                  <Icon name="replay" size={16} /> Refresh assignments
+                </button>
+              </>
+            ) : (
+              <a className="pb-account-link" href="/api/player/login">Sign in for coach assignments <Icon name="arrow" size={16} /></a>
+            )}
+            {playerJournal}
+          </Disclosure>
+        )}
+      </section>
+    )
+  }
   return (
     <section
-      className={`pb-assignments${embedded ? ' pb-assignments--embedded' : ' qt-view'}`}
+      className="pb-assignments qt-view"
       aria-label={coach ? 'Player assignments' : 'Coach assignments'}
       aria-busy={loading || busy}
     >
       {!focusId && (
         <header className="pb-assignments-heading">
-          {coach ? <h1>Players</h1> : !embedded ? <h1>Practice</h1> : null}
+          {coach ? <h1>Players</h1> : <h1>Practice</h1>}
           <div>
             {coach && (
               <Button
@@ -382,31 +463,7 @@ export default function AssignmentsView({
         <>
           {!coach && !active.length && fallback}
           <div className="pb-assignment-stack">{current.map((r) => card(r))}</div>
-          {!coach && journal.length > 0 && (
-            <section className="pb-practice-journal" aria-label="Practice journal">
-              <h2>Practice journal</h2>
-              {journal.map((group) => (
-                <Disclosure
-                  key={group[0].id}
-                  summary={
-                    <span>
-                      <strong>{group[0].practice.title}</strong>
-                      <small>
-                        {date(group[0].result?.sentAt || group[0].createdAt)} · {stateLabel[group[0].status]}
-                      </small>
-                    </span>
-                  }
-                  defaultOpen={journal.length === 1}
-                >
-                  <div className="pb-journal">
-                    {group.map((r) => (
-                      <ResultEntry key={r.id} record={r} />
-                    ))}
-                  </div>
-                </Disclosure>
-              ))}
-            </section>
-          )}
+          {playerJournal}
           {coach && signedIn && !records.length && <p className="pb-empty-assignments">No assignments yet.</p>}
         </>
       )}

@@ -125,6 +125,7 @@ export default function MyPracticesView({
   onWatchDrill,
   disabled = false
 }) {
+  const collectionHeading = useRef(null)
   const search = useRef(null),
     tabs = useRef(null)
   const savedKeys = useMemo(() => new Set(saved.map(practiceKey)), [saved])
@@ -156,15 +157,24 @@ export default function MyPracticesView({
   return (
     <div className="qt-view pb-library pb-home">
       <header className="pb-view-heading pb-home-heading">
-        <div>
-          <h1>My practices</h1>
-        </div>
+        <h1 className="qt-visually-hidden">My practices</h1>
+        <nav className="pb-home-shortcuts" aria-label="Practice shortcuts">
+          <button type="button" onClick={() => {
+            collectionHeading.current.focus({ preventScroll: true })
+            collectionHeading.current.scrollIntoView({ block: 'start' })
+          }}>
+            <Icon name="bookmark" size={16} /> My playbook
+          </button>
+          <button type="button" onClick={onNew} disabled={disabled}>
+            <Icon name="plus" size={17} /> Create practice
+          </button>
+        </nav>
         <KickableBall />
       </header>
       {featured}
       <section className="pb-home-collection" aria-label="Your practice collection">
         <div className="pb-section-heading">
-          <h2>Your playbook</h2>
+          <h2 tabIndex={-1} ref={collectionHeading}>My playbook</h2>
           <Icon name="bookmark" size={18} />
         </div>
         <div ref={tabs} className="pb-tabs" role="group" aria-label="Your practices">
@@ -228,9 +238,6 @@ export default function MyPracticesView({
       </section>
       <section className="pb-home-tools" aria-label="Make practice yours">
         <div className="pb-home-create">
-          <Button variant="secondary" icon="plus" onClick={onNew} disabled={disabled}>
-            Create practice
-          </Button>
           {onImport && (
             <Button variant="secondary" icon="qr" onClick={onImport} disabled={disabled}>
               Import practice

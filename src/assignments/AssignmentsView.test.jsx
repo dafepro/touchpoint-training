@@ -56,3 +56,44 @@ it.each(['unauthorized', 'redirect'])('removes loaded records when account acces
   await screen.findByText(failure === 'redirect' ? 'Sign in for coach assignments' : 'Continue with Google')
   expect(screen.queryByText('Close control')).toBeNull()
 })
+
+it('keeps a failed first connection secondary and leaves the local practice playable', async () => {
+  sessionStorage.clear()
+  const fetcher = vi.fn(async () => { throw new TypeError('Failed to fetch') })
+  vi.stubGlobal('fetch', fetcher)
+  render(<AssignmentsView embedded fallback={<button>Start featured practice</button>} />)
+  expect(screen.getByRole('button', { name: 'Start featured practice' })).toBeTruthy()
+  await waitFor(() => expect(fetcher).toHaveBeenCalled())
+  fireEvent.click(screen.getByRole('button', { name: 'Coach assignments' }))
+  await screen.findByRole('link', { name: 'Sign in for coach assignments' })
+  expect(screen.queryByRole('button', { name: 'Retry connection' })).toBeNull()
+  expect(screen.queryByText('Failed to fetch')).toBeNull()
+})
+
+it('leads with an accepted practice and keeps a pending invitation available on demand', async () => {
+  const ready = { ...record, id: 'ready', status: 'accepted', practice: { ...record.practice, title: 'Ready practice' } }
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ records: [record, ready] })))
+  render(<AssignmentsView embedded sessions={[]} fallback={<button>Featured practice</button>} />)
+  await screen.findByRole('button', { name: 'Start practice' })
+  expect(screen.getByRole('article', { name: 'Ready practice' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Accept assignment' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Other assignments · 1' }))
+  expect(screen.getByRole('button', { name: 'Accept assignment' })).toBeTruthy()
+})
+
+it('waits for a returning player’s assignments before offering a featured start', async () => {
+  let respond
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(Response.json({ records: [] }))
+    .mockImplementationOnce(() => new Promise(resolve => { respond = resolve }))
+  vi.stubGlobal('fetch', fetcher)
+  const home = <AssignmentsView embedded fallback={<button>Start featured practice</button>} />
+  const first = render(home)
+  await screen.findByText('No coach assignments yet.')
+  first.unmount()
+  render(home)
+  await screen.findByText('Checking coach assignments')
+  expect(screen.queryByRole('button', { name: 'Start featured practice' })).toBeNull()
+  respond(Response.json({ records: [record] }))
+  await screen.findByRole('button', { name: 'Accept assignment' })
+})

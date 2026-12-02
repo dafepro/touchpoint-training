@@ -79,3 +79,55 @@ test('coach assignment stays with practice through local save, explicit sharing,
   await expect(page.getByRole('button', { name: 'Start practice', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Send to coach', exact: true })).toHaveCount(0)
 })
+
+test('a first visit can start or open the playbook while coach sign-in stays on demand', async ({ context, page }) => {
+  // A fresh tab has no prior successful player login.
+  await page.close()
+  const fresh = await context.newPage()
+  try {
+    await fresh.route('**/api/player/assignments', route => route.fulfill({ status: 401, body: '' }))
+    await fresh.goto('/')
+    const button = name => fresh.getByRole('button', { name, exact: true })
+    await expect(button('Start practice')).toBeInViewport()
+    await expect(button('Create practice')).toBeInViewport()
+    await expect(fresh.getByRole('link', { name: /sign in|reconnect/i })).toHaveCount(0)
+    await button('Coach assignments').click()
+    await expect(fresh.getByRole('link', { name: 'Sign in for coach assignments' })).toHaveAttribute('href', '/api/player/login')
+    await button('My playbook').click()
+    await expect(fresh.getByRole('heading', { name: 'My playbook' })).toBeFocused()
+    await expect(button('Saved')).toBeInViewport()
+    await button('Create practice').click()
+    await expect(fresh).toHaveURL(/#\/build$/)
+  } finally { await fresh.close() }
+})
+
+test('resume wins over a new assignment and an established connection can recover', async ({ page }) => {
+  const invitation = {
+    ...createAssignment({ email: 'player@example.com', due: null, practice: catalog.assignments[1] }, 'coach-test'),
+    coachEmail: 'coach@example.com'
+  }
+  let mode = 'empty'
+  await page.route('**/api/player/assignments', route => {
+    if (mode === 'offline') return route.fulfill({ status: 503, body: 'unavailable' })
+    if (mode === 'expired') return route.fulfill({ status: 401, body: '' })
+    return route.fulfill({ json: { records: mode === 'empty' ? [] : [invitation] } })
+  })
+  const button = name => page.getByRole('button', { name, exact: true })
+  await page.reload()
+  await button('Start practice').click()
+  mode = 'assigned'
+  await button('Back to practice, keeping your progress').click()
+  await expect(page.getByRole('article', { name: 'Practice in progress' })).toContainText(catalog.assignments[0].title)
+  await expect(button('Accept assignment')).toHaveCount(0)
+  await button('Coach assignments · 1').click()
+  await expect(button('Accept assignment')).toBeVisible()
+  mode = 'offline'
+  await page.reload()
+  await expect(button('Resume practice')).toBeVisible()
+  await expect(button('Retry connection')).toBeVisible()
+  mode = 'expired'
+  await button('Retry connection').click()
+  await expect(page.getByRole('link', { name: 'Reconnect coach assignments' })).toHaveAttribute('href', '/api/player/login')
+  await button('Resume practice').click()
+  await expect(page.getByRole('region', { name: 'Practice controls' })).toHaveAttribute('data-phase', 'working')
+})
