@@ -79,7 +79,6 @@ describe('Playbook whole-practice entry', () => {
         onStart={noop}
         onAdapt={noop}
         onNew={noop}
-        onRandom={noop}
         onOwnDrill={noop}
       />
     )

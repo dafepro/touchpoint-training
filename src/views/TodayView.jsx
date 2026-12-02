@@ -3,6 +3,7 @@ import PracticeSketch from '../components/PracticeSketch.jsx'
 import Disclosure from '../components/Disclosure.jsx'
 import Dialog from '../components/Dialog.jsx'
 import InfoButton from '../components/InfoButton.jsx'
+import { HomePracticeActions } from '../components/PracticeFinder.jsx'
 import Icon from '../components/Icon.jsx'
 import PracticePreparation from '../components/PracticePreparation.jsx'
 import PracticeSequence from '../components/PracticeSequence.jsx'
@@ -13,6 +14,7 @@ export default function TodayView({
   activeSession,
   onStart,
   onResume,
+  alternative,
   onOpenDrill,
   onWatchDrill,
   loading = false,
@@ -104,14 +106,16 @@ export default function TodayView({
                 </p>
               )}
               <PracticePreparation practice={assignment} />
-              <Button
-                icon="forward"
-                className="qt-assignment-start pb-practice-start"
-                disabled={preview || disabled || (sameEdition ? !onResume : !onStart)}
-                onClick={sameEdition ? onResume : onStart}
-              >
-                {preview ? 'Start practice' : label}
-              </Button>
+              <HomePracticeActions alternative={alternative}>
+                <Button
+                  icon="forward"
+                  className="qt-assignment-start pb-practice-start"
+                  disabled={preview || disabled || (sameEdition ? !onResume : !onStart)}
+                  onClick={sameEdition ? onResume : onStart}
+                >
+                  {preview ? 'Start practice' : label}
+                </Button>
+              </HomePracticeActions>
               {assignment.note && (
                 <>
                   <InfoButton open={noteFor === noteKey} onOpen={() => setNoteFor(noteKey)}>Practice note</InfoButton>
@@ -172,6 +176,7 @@ export default function TodayView({
           )}
         </>
       )}
+      {!assignment && alternative}
       {(onRandom || onOwnDrill) && (
         <section className="pb-quick-start" aria-label="Practice your way">
           <div className="pb-section-heading">
