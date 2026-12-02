@@ -240,3 +240,10 @@
   color: var(--qt-muted);
   font-size: 12px;
 }
+
+.pb-warmup-card h1 { margin: 0 0 16px; font-family: var(--qt-display); }
+.pb-warmup-card .pb-movement { margin: 0; font-size: 17px; line-height: 1.5; color: var(--qt-text); }
+.pb-warmup-progress { display: block; width: 100%; height: 3px; appearance: none; border: 0; background: #e9e6dc; color: #647951; }
+.pb-warmup-progress::-webkit-progress-bar { background: #e9e6dc; }
+.pb-warmup-progress::-webkit-progress-value { background: #647951; }
+.pb-warmup-progress::-moz-progress-bar { background: #647951; }

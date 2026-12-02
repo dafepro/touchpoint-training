@@ -1,7 +1,9 @@
 import { clone, quantity, requireId, validateAssignment } from './content.js'
 
+import { prescribedWarmup } from './practice-timing.js'
+
 const OBSERVED_GAP_MS = 2500
-const phases = ['ready', 'working', 'review', 'rest', 'complete']
+const phases = ['warmup', 'ready', 'working', 'review', 'rest', 'complete']
 const at = (value) => {
   if (!Number.isFinite(value) || value < 0) throw new Error('A valid timestamp is required')
   return value
@@ -13,6 +15,8 @@ const observedElapsed = (timer, now) =>
   Math.min(86400, elapsed(timer, timer.observed && now - timer.observedAt <= OBSERVED_GAP_MS ? now : timer.observedAt))
 const practiceElapsed = (timer, now) =>
   Math.min(86400, timer.elapsedBefore + (timer.paused ? 0 : Math.max(0, now - timer.startedAt) / 1000))
+const warmupElapsed = (warmup, now) => Math.min(warmup.durationSec ?? 86400,
+  warmup.elapsedSec + (warmup.startedAt === null ? 0 : Math.max(0, now - warmup.startedAt) / 1000))
 const checkpointPractice = (session, now) => {
   if (!session.practiceTimer) return
   const row = session.rows.find((row) => row.id === session.practiceTimer.ownerRowId)
@@ -66,10 +70,16 @@ export function createSession(assignment, { id, now }) {
     clockRevision: 0
   }
 }
-// The entry action begins the first drill atomically. A watch-only reference
-// still requires acknowledgement and never starts an athletic work timer.
+// One tap begins the prescribed warm-up or first drill. A reference video
+// still waits for acknowledgement.
 export function createStartedSession(assignment, { id, now, commandId = `start-${id}` }) {
   const session = createSession(assignment, { id, now })
+  const prescription = prescribedWarmup(session.assignment)
+  if (prescription) {
+    session.phase = 'warmup'
+    session.warmup = { ...prescription, elapsedSec: 0, startedAt: now }
+    return session
+  }
   return reduceSession(session, { type: 'START', id: commandId, sessionId: id, rowId: session.currentRowId, now })
 }
 function advance(session, row) {
@@ -133,6 +143,9 @@ export function reduceSession(original, command) {
       'STOP',
       'SELECT_DRILL',
       'START_AFTER_REST',
+      'START_AFTER_WARMUP',
+      'PAUSE_WARMUP',
+      'RESUME_WARMUP',
       'PAUSE_PRACTICE',
       'RESUME_PRACTICE',
       'ACKNOWLEDGE',
@@ -153,7 +166,17 @@ export function reduceSession(original, command) {
   const work = session.timer?.kind === 'work' ? session.timer : null
   let changed = true
   switch (command.type) {
+    case 'PAUSE_WARMUP':
+      if (session.phase !== 'warmup' || session.warmup.startedAt === null) return original
+      session.warmup.elapsedSec = warmupElapsed(session.warmup, now)
+      session.warmup.startedAt = null
+      break
+    case 'RESUME_WARMUP':
+      if (session.phase !== 'warmup' || session.warmup.startedAt !== null) return original
+      session.warmup.startedAt = now
+      break
     case 'SELECT_DRILL': {
+      if (session.phase === 'warmup') return original
       if (!row || row.drillId === command.drillId) return original
       const target = session.rows.find((item) => item.drillId === command.drillId && pending(item))
       if (!target) return original
@@ -175,10 +198,15 @@ export function reduceSession(original, command) {
       }
       break
     }
+    case 'START_AFTER_WARMUP':
     case 'START_AFTER_REST':
     case 'START':
       if (!row || row.mode === 'watch') return original
-      if (command.type === 'START_AFTER_REST') {
+      if (command.type === 'START_AFTER_WARMUP') {
+        if (session.phase !== 'warmup') return original
+        session.handledWarmupCue = session.warmup.cue
+        delete session.warmup
+      } else if (command.type === 'START_AFTER_REST') {
         if (session.phase !== 'rest') return original
         session.timer = null
       } else if (session.phase !== 'ready') return original
@@ -275,6 +303,10 @@ export function reduceSession(original, command) {
       )
         return original
       session.clockRevision = (session.clockRevision || 0) + 1
+      if (session.warmup?.startedAt != null) {
+        session.warmup.elapsedSec = warmupElapsed(session.warmup, command.previousNow)
+        session.warmup.startedAt = now
+      }
       if (session.practiceTimer) {
         session.practiceTimer.elapsedBefore = practiceElapsed(session.practiceTimer, command.previousNow)
         session.practiceTimer.startedAt = now
@@ -373,6 +405,7 @@ export function reduceSession(original, command) {
       }
       break
     case 'FINISH':
+      delete session.warmup
       checkpointPractice(session, now)
       if (work) {
         row.actual = observedElapsed(work, now)
@@ -406,6 +439,7 @@ export function getSessionView(session, now) {
         ? Math.max(0, timer.paused ? timer.remainingSec : (timer.deadline - now) / 1000)
         : null
   const types = {
+    warmup: ['START_AFTER_WARMUP', 'Start first drill'],
     ready:
       row?.mode === 'watch'
         ? ['ACKNOWLEDGE', 'Mark reviewed']
@@ -423,6 +457,7 @@ export function getSessionView(session, now) {
     drill,
     nextDrill: nextRow && drillFor(session, nextRow),
     currentRow: row || null,
+    warmup: session.warmup ? { ...session.warmup, elapsedSec: warmupElapsed(session.warmup, now) } : null,
     phase: session.phase,
     remainingSec,
     practiceSeconds: session.practiceTimer ? practiceElapsed(session.practiceTimer, now) : row?.practiceSeconds || 0,
@@ -484,6 +519,20 @@ export function validateSession(session) {
   })
   if (!phases.includes(session.phase) || !['active', 'completed', 'partial'].includes(session.status))
     throw new Error('Invalid session state')
+  if (session.handledWarmupCue !== undefined && (typeof session.handledWarmupCue !== 'string' || session.handledWarmupCue.length > 2000))
+    throw new Error('Invalid warm-up cue')
+  if (session.phase === 'warmup' || session.warmup != null) {
+    const warmup = session.warmup
+    if (session.phase !== 'warmup' || !warmup || session.status !== 'active' ||
+        session.timer || session.practiceTimer || session.lastCompletion ||
+        session.currentRowId !== session.rows[0].id || session.rows.some((item) => item.status !== 'pending') ||
+        typeof warmup.cue !== 'string' || !warmup.cue.trim() || warmup.cue.length > 2000 ||
+        (warmup.durationSec !== null && (!Number.isInteger(warmup.durationSec) || warmup.durationSec < 1 || warmup.durationSec > 86400))) {
+      throw new Error('Invalid practice warm-up')
+    }
+    if (warmup.startedAt !== null) at(warmup.startedAt)
+    quantity(warmup.elapsedSec, 'Warm-up elapsed time', warmup.durationSec ?? 86400)
+  }
   if (session.phase === 'working' && current(session)?.mode === 'watch')
     throw new Error('Watch-only content cannot own a work phase')
   if (session.currentRowId !== null && !session.rows.some((row) => row.id === session.currentRowId))

@@ -32,3 +32,44 @@ test('incomplete setup never appears as no equipment or a solo-only practice', a
   await expect(preparation).toContainText('Some drills unspecified')
   await expect(page.getByRole('button', { name: 'Start practice', exact: true })).toBeEnabled()
 })
+
+async function loadWarmup(page, context, seconds) {
+  const sample = structuredClone(catalog)
+  const practice = sample.assignments[0]
+  practice.note = `Warm up for ${seconds} seconds. Allow about 20–25 minutes including rests.`
+  practice.drills[0] = {
+    ...practice.drills[0], mode: 'reps', reps: 3, restSec: 0,
+    instructions: `Setup: Use a mat. Before the session, warm up for ${seconds} seconds with easy marching. Place both feet on the line.\nTap the ball.`
+  }
+  await context.route('**/api/catalog', (route) => route.fulfill({ json: sample }))
+  await page.reload()
+  await expect(page.getByRole('region', { name: 'Before you start' })).toContainText('Allow 20–25 min')
+  await page.getByRole('button', { name: 'Start practice', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Warm-up', exact: true })).toBeVisible()
+}
+
+test('prescribed warm-up can pause, persist and skip straight to the fresh first set', async ({ page, context }) => {
+  await loadWarmup(page, context, 240)
+  const controls = page.getByRole('region', { name: 'Warm-up controls' })
+  await expect(page.getByText(/with easy marching/)).toBeVisible()
+  await controls.getByRole('button', { name: 'Pause', exact: true }).click()
+  await expect(controls.getByRole('button', { name: 'Resume', exact: true })).toBeVisible()
+  const paused = await controls.getByRole('timer').innerText()
+  await page.reload()
+  await expect(controls.getByRole('timer')).toHaveText(paused)
+  await controls.getByRole('button', { name: 'Resume', exact: true }).click()
+  await controls.getByRole('button', { name: 'Skip to set 1' }).click()
+  await expect(page.getByRole('region', { name: 'Practice controls' })).toBeVisible()
+  await expect(page.locator('.pb-active-setup')).toContainText('Place both feet on the line.')
+  await expect(page.locator('.pb-active-setup')).not.toContainText('warm up')
+  await expect(page.getByRole('button', { name: 'Add one repetition' })).toBeVisible()
+  await noHorizontalOverflow(page)
+})
+
+test('the warm-up reaching zero offers Start set 1 and waits for the tap', async ({ page, context }) => {
+  await loadWarmup(page, context, 2)
+  const controls = page.getByRole('region', { name: 'Warm-up controls' })
+  await expect(controls.getByRole('timer')).toHaveText('0:00')
+  await controls.getByRole('button', { name: 'Start set 1' }).click()
+  await expect(page.getByRole('region', { name: 'Practice controls' })).toBeVisible()
+})

@@ -79,3 +79,34 @@ describe('single-action practice entry and durable work', () => {
     expect(session.practiceTimer).toBeUndefined()
   })
 })
+
+describe('the prescribed warm-up checkpoint', () => {
+  const timed = { ...plan({ mode: 'time', durationSec: 30 }), note: 'Warm up for 4 minutes.' }
+  const start = () => createStartedSession(timed, { id: 'warmup-attempt', now: 1000 })
+
+  it('survives a pause and reload and starts set one with the full target', () => {
+    let session = act(start(), 'PAUSE_WARMUP', 6000)
+    session = validateSession(JSON.parse(JSON.stringify(session)))
+    expect(getSessionView(session, 16000).warmup.elapsedSec).toBe(5)
+    session = act(session, 'RESUME_WARMUP', 16000)
+    expect(getSessionView(session, 20000).warmup.elapsedSec).toBe(9)
+    session = act(session, 'START_AFTER_WARMUP', 20000)
+    expect(session.phase).toBe('working')
+    expect(getSessionView(session, 20000).remainingSec).toBe(30)
+    expect(act(session, 'START_AFTER_WARMUP', 21000)).toBe(session)
+    expect(validateSession(session)).toBeTruthy()
+  })
+  it('waits for the player at zero and keeps warm-up time out of the work log', () => {
+    let session = act(start(), 'RECONCILE', 300000)
+    expect(session.phase).toBe('warmup')
+    expect(getSessionView(session, 300000).warmup.elapsedSec).toBe(240)
+    expect(session.rows[0]).toMatchObject({ status: 'pending', actual: null })
+    session = act(session, 'FINISH', 300001)
+    expect(session).toMatchObject({ status: 'partial', rows: [{ status: 'pending', actual: null }] })
+    expect(validateSession(session)).toBeTruthy()
+  })
+  it('preserves elapsed warm-up on a backward clock change', () => {
+    const session = act(start(), 'CLOCK_CHANGE', 2500, { previousNow: 6500, clockShiftMs: -4000, clockRevision: 0 })
+    expect(getSessionView(session, 3500).warmup.elapsedSec).toBe(6.5)
+  })
+})

@@ -535,7 +535,8 @@ function TrainingExperienceView({
     if (view?.phase === 'working') {
       if (drill?.mode === 'practice' && !view.practicePaused) await send('PAUSE_PRACTICE')
       else if (drill?.mode === 'time') await send('STOP')
-    } else if (view?.phase === 'rest' && !active.timer?.paused) await send('PAUSE_REST')
+    } else if (view?.phase === 'warmup' && active.warmup.startedAt !== null) await send('PAUSE_WARMUP')
+    else if (view?.phase === 'rest' && !active.timer?.paused) await send('PAUSE_REST')
     setRemovalError('')
     setDialog({ type: 'finish', session: active })
   }
@@ -613,7 +614,7 @@ function TrainingExperienceView({
       view?.phase === 'working' && view.currentRow.mode === 'reps' ? { drillId, actual: Number(actual) } : { drillId }
     void recordWork('SELECT_DRILL', fields)
   }
-  const phaseAnnouncement = view
+  const phaseAnnouncement = view?.phase === 'warmup' ? 'Warm-up before the first drill.' : view
     ? `${view.drill?.title || 'Practice'}: ${view.phase === 'review' ? 'Review elapsed set. Confirm completed work.' : view.phase === 'rest' ? (active.timer?.paused ? 'Rest paused.' : 'Rest started.') : view.phase === 'ready' ? (reviewOnly ? 'Ready to review this video.' : selfPaced ? 'Ready. Start the next drill when you are ready.' : 'Ready. Start the next set when you are ready.') : view.phase === 'complete' ? (reviewOnly ? 'All videos reviewed. Save your review.' : selfPaced ? 'All drills practiced. Finish to save the session.' : 'All sets recorded. Finish to save the session.') : selfPaced ? 'Drill started.' : 'Set started.'}`
     : ''
 
@@ -993,6 +994,10 @@ function TrainingExperienceView({
             )}
             {route === 'practice' && (
               <PracticeView
+                warmup={visualView?.warmup}
+                handledWarmupCue={shown?.handledWarmupCue}
+                onPauseWarmup={readOnly ? undefined : () => send('PAUSE_WARMUP')}
+                onResumeWarmup={readOnly ? undefined : () => send('RESUME_WARMUP')}
                 assignment={shown?.assignment}
                 drill={drill}
                 drillIndex={

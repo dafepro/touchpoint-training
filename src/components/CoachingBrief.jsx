@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import Reveal from './Reveal.jsx'
 import Icon from './Icon.jsx'
+import { remainingSetup } from '../domain/practice-timing.js'
 import Disclosure from './Disclosure.jsx'
 
 const label = value => { const text = value.replace(/^futbol:/, '').replace(/[-_]/g, ' '); return text.charAt(0).toUpperCase() + text.slice(1) }
@@ -25,8 +26,11 @@ export function coachingBrief(drill) {
 
 // The active player needs the movement and setup together. The preview below
 // keeps the complete drill available for planning and coach review.
-export function ActiveDrillBrief({ drill, practiceNote }) {
-  const { steps, focus, setup, kit, credit, reminders } = coachingBrief(drill)
+export function ActiveDrillBrief({ drill, practiceNote, handledWarmupCue }) {
+  const brief = coachingBrief(drill)
+  const { focus, kit, credit, reminders } = brief
+  const setup = brief.setup.map((line) => remainingSetup(line, handledWarmupCue)).filter(Boolean)
+  const steps = brief.steps.map((line) => remainingSetup(line, handledWarmupCue)).filter(Boolean)
   const [cue, secondCue, ...remaining] = steps.length ? steps : focus
   const focusNotes = steps.length ? focus : []
   return (

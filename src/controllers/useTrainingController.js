@@ -39,7 +39,8 @@ export default function useTrainingController({ databaseName, suspended = false 
         setProgress(next)
         setNow(clock.now())
       }
-      if (before?.id === after?.id && oldIndex >= 0 && newIndex >= 0 && oldIndex !== newIndex)
+      const leavingWarmup = before?.phase === 'warmup' && after?.phase === 'working'
+      if (before?.id === after?.id && oldIndex >= 0 && newIndex >= 0 && (oldIndex !== newIndex || leavingWarmup))
         transitionView(update, newIndex < oldIndex ? 'back' : 'forward', '.qt-drill-card')
       else update()
     },
@@ -262,13 +263,15 @@ export default function useTrainingController({ databaseName, suspended = false 
       if (!session || session.id !== sessionId) return state
       const row = session.rows.find((item) => item.id === session.currentRowId)
       const type =
-        session.phase === 'rest' && session.timer?.paused
-          ? 'RESUME_REST'
-          : session.phase === 'working' && session.practiceTimer?.paused
-            ? 'RESUME_PRACTICE'
-            : session.phase === 'ready' && row && row.mode !== 'watch'
-              ? 'START'
-              : null
+        session.phase === 'warmup' && session.warmup.startedAt === null
+          ? 'RESUME_WARMUP'
+          : session.phase === 'rest' && session.timer?.paused
+            ? 'RESUME_REST'
+            : session.phase === 'working' && session.practiceTimer?.paused
+              ? 'RESUME_PRACTICE'
+              : session.phase === 'ready' && row && row.mode !== 'watch'
+                ? 'START'
+                : null
       if (!type) return state
       const resumed = reduceSession(session, {
         type,

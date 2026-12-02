@@ -1,3 +1,5 @@
+import { coachTotalMinutes, prescribedWarmup } from '../domain/practice-timing.js'
+import { durationLabel } from '../domain/drill-selection.js'
 import Icon from './Icon.jsx'
 import { practicePreparation } from '../domain/practice-preparation.js'
 import '../styles/practice-preparation.css'
@@ -16,14 +18,14 @@ function players(group) {
 
 export default function PracticePreparation({ practice, compact = false }) {
   const info = practicePreparation(practice)
-  const knownSeconds = info.workSeconds + info.restSeconds
-  const time = info.reviewOnly
-    ? 'At your pace'
-    : !knownSeconds
-      ? 'Self-paced'
-      : info.openEnded
-        ? `${minutes(knownSeconds)} + untimed work`
-        : `About ${minutes(knownSeconds)} + setup`
+  const warmup = prescribedWarmup(practice)
+  const total = coachTotalMinutes(practice.note)
+  const knownSeconds = info.workSeconds + info.restSeconds + (warmup?.durationSec || 0)
+  const openEnded = info.openEnded || (warmup && warmup.durationSec === null)
+  let time = info.reviewOnly ? 'At your pace' : 'Self-paced'
+  if (total && !info.reviewOnly) time = `Allow ${total} min`
+  else if (!openEnded && knownSeconds > 0) time = `About ${minutes(knownSeconds)} + setup`
+  else if (knownSeconds >= 60) time = `At least ${Math.floor(knownSeconds / 60)} min`
   if (compact)
     return (
       <p className="pb-duration">
@@ -39,7 +41,9 @@ export default function PracticePreparation({ practice, compact = false }) {
             <Icon name="clock" size={18} />
             <span className="qt-visually-hidden">Time</span>
           </dt>
-          <dd>{time}</dd>
+          <dd>{time}
+            {warmup && <small>{warmup.durationSec ? `${durationLabel(warmup.durationSec)} warm-up` : 'Warm-up first'}</small>}
+          </dd>
         </div>
         {!info.reviewOnly && (
           <>

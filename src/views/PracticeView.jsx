@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import Icon from '../components/Icon.jsx'
 import DrillDemonstration from '../components/DrillDemonstration.jsx'
+import PracticeWarmup from '../components/PracticeWarmup.jsx'
 import PracticeDrillPicker from '../components/PracticeDrillPicker.jsx'
 import PracticeActionDock from '../components/PracticeActionDock.jsx'
 import { ActiveDrillBrief } from '../components/CoachingBrief.jsx'
@@ -21,6 +22,10 @@ import {
 } from '../components/ui.jsx'
 
 export default function PracticeView({
+  warmup,
+  handledWarmupCue,
+  onPauseWarmup,
+  onResumeWarmup,
   assignment,
   drill,
   drillIndex = 0,
@@ -80,7 +85,8 @@ export default function PracticeView({
     window.scrollTo({ top: 0, behavior: 'instant' })
   }, [demoKey])
   const pauseForHelp = () => {
-    if (phase === 'working' && drill?.mode === 'time') onStop?.()
+    if (phase === 'warmup' && warmup?.startedAt != null) onPauseWarmup?.()
+    else if (phase === 'working' && drill?.mode === 'time') onStop?.()
     else if (phase === 'working' && freeDrill && !practicePaused) onTogglePracticePause?.()
     else if (phase === 'rest' && !restPaused) onPauseRest?.()
   }
@@ -161,6 +167,13 @@ export default function PracticeView({
       <EmptyState title="No active practice" action="Back to practice" onAction={onBack}>
         Open your assignment to begin a practice.
       </EmptyState>
+    )
+  if (phase === 'warmup' && warmup)
+    return (
+      <PracticeWarmup practice={assignment} drill={drill} warmup={warmup} disabled={disabled}
+        onPause={onPauseWarmup} onResume={onResumeWarmup} onStart={onPrimary} onQuit={onFinish}
+        onBack={leaveDrill}
+      />
     )
   const rest = phase === 'rest'
   const working = phase === 'working'
@@ -271,7 +284,7 @@ export default function PracticeView({
                       : 'Ready'}
           </Badge>
         </div>
-        <ActiveDrillBrief key={demoKey} drill={drill} practiceNote={assignment?.note} />
+        <ActiveDrillBrief key={demoKey} drill={drill} practiceNote={assignment?.note} handledWarmupCue={drillIndex === 0 ? handledWarmupCue : undefined} />
         {showDemo && (
           <Dialog title={drill.title} className="qt-video-dialog pb-demo-dialog" onClose={() => setDemoFor(null)}>
             <DrillDemonstration
