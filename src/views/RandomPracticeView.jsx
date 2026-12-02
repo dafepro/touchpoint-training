@@ -15,7 +15,7 @@ const commonFocus = ['', 'futbol:ball-control', 'futbol:dribbling', 'futbol:firs
 const otherSkills = Object.keys(SKILL_REGISTRY).filter(skill => !commonFocus.includes(skill)).sort()
 
 function focusCoverage(matches, total, focus) {
-  if (total === 1) return `1 drill trains ${focus}`
+  if (matches === 1) return total === 1 ? `1 drill trains ${focus}` : `1 of ${total} drills targets ${focus}`
   if (total === 2 && matches === 2) return `Both drills train ${focus}`
   return `${matches === total ? 'All' : matches + ' of'} ${total} drills train ${focus}`
 }
