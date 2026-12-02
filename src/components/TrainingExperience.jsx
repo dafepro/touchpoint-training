@@ -905,10 +905,7 @@ function TrainingExperienceView({
                 {workspace === 'random' && (
                   <>
                     <header className="pb-view-heading">
-                      <div>
-                        <p className="qt-eyebrow">Practice your way</p>
-                        <h1>Surprise me</h1>
-                      </div>
+                      <h1>Surprise me</h1>
                       <Icon name="shuffle" size={26} />
                     </header>
                     <RandomPracticeView

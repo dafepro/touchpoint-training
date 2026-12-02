@@ -1,8 +1,8 @@
 import { validateAssignment } from './content.js'
-import { canonicalSkillTags, drillFeasibility, validateTrainingContext } from './metadata.js'
+import { canonicalSkillTags, drillFeasibility, normalizeTrainingTags, SKILL_REGISTRY, validateTrainingContext } from './metadata.js'
 import { rankTrainingDrills } from './recommendations.js'
 import { hasDemonstration } from './drill-library.js'
-import { drillSelectionKey } from './drill-selection.js'
+import { drillSelectionKey, skillLabel } from './drill-selection.js'
 import { createPractice } from './practice-builder.js'
 
 // A visible starting suggestion for the picker, never an inferred user context.
@@ -10,6 +10,13 @@ export const DEFAULT_RANDOM_CONTEXT = Object.freeze({
   setting: 'outdoor', equipment: Object.freeze(['ball', 'cones']),
   participants: Object.freeze({ count: 1, roles: Object.freeze([]) }),
   space: Object.freeze({ lengthM: 6, widthM: 6 }),
+})
+
+export const RANDOM_SETUP_CHOICES = Object.freeze({
+  settings: Object.freeze(['indoor', 'outdoor']),
+  equipment: Object.freeze(['ball', 'cones', 'wall', 'goal', 'ladder']),
+  spaces: Object.freeze([3, 6, 12, 20]),
+  players: Object.freeze([1, 2]),
 })
 
 const ballSkills = new Set(['futbol:ball-control', 'futbol:dribbling', 'futbol:first-touch', 'futbol:passing', 'futbol:shooting', 'futbol:weak-foot', 'futbol:goalkeeping', 'futbol:aerial-control'])
@@ -33,6 +40,79 @@ function seededRandom(seed) {
   }
 }
 const phase = drill => /-warmup$/.test(drill.id) ? -1 : /-cooldown$/.test(drill.id) ? 1 : 0
+const onlyUnknownSpace = issues => issues.length > 0 && issues.every(issue => issue.code === 'unknown-space')
+
+const equipmentNames = { ball: 'a ball', cones: 'cones', wall: 'a wall', goal: 'a goal', ladder: 'a ladder' }
+const list = new Intl.ListFormat('en', { type: 'conjunction' })
+
+// A hint must be achievable with the controls the player can actually change.
+// Missing requirements and unsupported roles cannot be fixed by checking a box.
+function setupChanges(drill, context, videoOnly, allowUnknownSpace) {
+  const changes = []
+  if (videoOnly && !hasDemonstration(drill)) {
+    changes.push({ reason: 'video', text: 'turn off the demonstration filter' })
+  }
+  const { issues } = drillFeasibility(drill, context)
+  const requirements = drill.metadata?.requirements
+  for (const { code } of issues) {
+    switch (code) {
+      case 'missing-equipment': {
+        const current = normalizeTrainingTags(context.equipment)
+        const missing = normalizeTrainingTags(requirements.equipment).filter(item => !current.includes(item))
+        if (missing.some(item => !RANDOM_SETUP_CHOICES.equipment.includes(item))) return null
+        changes.push({ reason: 'setup', text: `have ${list.format(missing.map(item => equipmentNames[item]))}` })
+        break
+      }
+      case 'insufficient-space': {
+        const { lengthM, widthM } = requirements.space
+        if (!RANDOM_SETUP_CHOICES.spaces.some(size => size >= Math.max(lengthM, widthM))) return null
+        changes.push({ reason: 'setup', text: `have ${lengthM} × ${widthM} m of clear space` })
+        break
+      }
+      case 'setting-mismatch': {
+        const setting = normalizeTrainingTags(requirements.settings).find(item => RANDOM_SETUP_CHOICES.settings.includes(item))
+        if (!setting) return null
+        changes.push({ reason: 'setup', text: `train ${setting}s` })
+        break
+      }
+      case 'participant-count-mismatch': {
+        const { min, max } = requirements.participants
+        const count = RANDOM_SETUP_CHOICES.players.find(n => n >= min && (max === undefined || n <= max))
+        if (!count) return null
+        changes.push({ reason: 'setup', text: count === 1 ? 'train solo' : 'train with a partner' })
+        break
+      }
+      case 'unknown-space':
+        if (!allowUnknownSpace) changes.push({ reason: 'unlisted-space', text: 'check its space and allow drills with unlisted space needs' })
+        break
+      default:
+        return null
+    }
+  }
+  return changes
+}
+
+function focusMismatch(focus, drills, context, videoOnly, allowUnknownSpace) {
+  const label = focus.map(skillLabel).join(' or ').toLowerCase()
+  let reason = 'no-drills', message = `The library has no playable drills tagged for ${label} yet.`
+  if (drills.length) {
+    const choices = drills.map(drill => setupChanges(drill, context, videoOnly, allowUnknownSpace))
+      .filter(changes => changes?.length)
+      .sort((a, b) => a.length - b.length)
+    // When a written drill already fits, the player can keep their real-world setup.
+    const closest = choices.find(changes => changes.length === 1 && changes[0].reason === 'video') || choices[0]
+    if (!closest) {
+      reason = 'unavailable-setup'
+      message = `The ${label} drills need a setup outside the available choices.`
+    } else {
+      reason = closest.length === 1 ? closest[0].reason : 'setup'
+      message = closest.length <= 2
+        ? `One ${label} drill fits if you ${list.format(closest.map(change => change.text))}.`
+        : `No ${label} drills fit your current setup.`
+    }
+  }
+  return Object.assign(new Error(message), { code: 'no-focus-match', reason })
+}
 
 /** A disposable proposal from compatible existing drills, not a new stock workout. */
 export function generateRandomPractice(library, {
@@ -46,10 +126,14 @@ export function generateRandomPractice(library, {
   if (typeof videoOnly !== 'boolean') throw new Error('Choose whether demonstrations are required.')
   if (typeof allowUnknownSpace !== 'boolean') throw new Error('Choose whether to check unmeasured space yourself.')
   const random = seededRandom(seed)
-  const seen = new Set(), candidates = []
+  const focus = normalizeTrainingTags(focusSkills).filter(tag => Object.hasOwn(SKILL_REGISTRY, tag))
+  const matchesFocus = drill => canonicalSkillTags(drill.metadata).some(tag => focus.includes(tag))
+  const seen = new Set(), candidates = [], focusDrills = []
   for (const input of library) {
     const drill = validateAssignment({ id: 'candidate', revision: 'v1', title: 'Candidate', status: 'current', drills: [input] }).drills[0]
-    if (drill.mode === 'watch' || videoOnly && !hasDemonstration(drill)) continue
+    if (drill.mode === 'watch') continue
+    if (focus.length && matchesFocus(drill)) focusDrills.push(drill)
+    if (videoOnly && !hasDemonstration(drill)) continue
     const key = drillSelectionKey(drill)
     if (seen.has(key)) continue
     seen.add(key)
@@ -58,12 +142,15 @@ export function generateRandomPractice(library, {
   // Missing metadata is excluded unless the player explicitly accepts checking
   // unmeasured space. That opt-in never waives a known dimension or other need.
   const rankOptions = { now, history, context: checkedContext, focusSkills, strategy: 'balanced', includeIneligible: allowUnknownSpace }
-  const permitted = item => item.eligible || allowUnknownSpace && item.issues.every(issue => issue.code === 'unknown-space')
+  const permitted = item => item.eligible || allowUnknownSpace && onlyUnknownSpace(item.issues)
   const eligible = rankTrainingDrills(candidates, rankOptions).filter(permitted)
+  if (focus.length && !eligible.some(item => item.breakdown.focus > 0)) {
+    throw focusMismatch(focus, focusDrills, checkedContext, videoOnly, allowUnknownSpace)
+  }
   if (!eligible.length) {
     const unmeasuredOnly = !allowUnknownSpace && candidates.some(({ drill }) => {
       const issues = drillFeasibility(drill, checkedContext).issues
-      return issues.length > 0 && issues.every(issue => issue.code === 'unknown-space')
+      return onlyUnknownSpace(issues)
     })
     throw new Error(unmeasuredOnly
       ? 'These drills have unlisted space needs. Include them only if you can check their setup, or choose other drills.'
@@ -72,13 +159,17 @@ export function generateRandomPractice(library, {
         : 'No drills fit this setup yet. Try changing your equipment or space, or make your own drill.')
   }
   const selected = [], excludedIds = []
+  let canShuffle = false
   while (selected.length < Math.min(count, eligible.length)) {
     const remaining = rankTrainingDrills(candidates, { ...rankOptions, plannedDrills: selected, excludedIds }).filter(permitted)
+    const matches = focus.length ? remaining.filter(item => item.breakdown.focus > 0) : []
+    const pool = matches.length ? matches : remaining
     const covered = new Set(selected.flatMap(drill => canonicalSkillTags(drill.metadata)))
-    const addsCoverage = remaining.filter(item => item.skills.some(skill => !covered.has(skill)))
-    const ballOptions = remaining.filter(item => item.skills.some(skill => ballSkills.has(skill)))
+    const addsCoverage = pool.filter(item => item.skills.some(skill => !covered.has(skill)))
+    const ballOptions = pool.filter(item => item.skills.some(skill => ballSkills.has(skill)))
     // Prefer a new skill when one fits; history still ranks choices within that pool.
-    const ranked = !selected.length && ballOptions.length ? ballOptions : addsCoverage.length ? addsCoverage : remaining
+    const ranked = !selected.length && ballOptions.length ? ballOptions : addsCoverage.length ? addsCoverage : pool
+    if (ranked.length > 1) canShuffle = true
     // Weighted sampling preserves coverage/reinforcement while offering real shuffles.
     const top = ranked[0].score
     const weights = ranked.map(item => Math.exp((item.score - top) / 12))
@@ -94,16 +185,20 @@ export function generateRandomPractice(library, {
   selected.sort((a, b) => phase(a) - phase(b))
   const skills = [...new Set(selected.flatMap(drill => canonicalSkillTags(drill.metadata)))]
   const hasBallWork = skills.some(skill => ballSkills.has(skill))
-  const title = hasBallWork ? 'Your soccer mix' : 'Quick movement practice'
+  let title = hasBallWork ? 'Your soccer mix' : 'Quick movement practice'
+  if (focus.length === 1) title = `${skillLabel(focus[0])} mix`
   // A setup or target change must not reuse the identity of a different recipe.
-  const hash = hashText(JSON.stringify([String(seed), checkedContext, selected])).toString(36)
+  const recipe = [String(seed), checkedContext, selected]
+  if (focus.length) recipe.push([...focus].sort())
+  const hash = hashText(JSON.stringify(recipe)).toString(36)
   const drills = selected.map((drill, index) => ({ ...drill, id: `mix-${hash}-${index + 1}` }))
   const uncheckedSpaceIds = drills.filter(drill => drillFeasibility(drill, checkedContext).issues.some(issue => issue.code === 'unknown-space')).map(drill => drill.id)
   const warnings = uncheckedSpaceIds.length ? [`Check the space for ${uncheckedSpaceIds.length === 1 ? '1 drill' : `${uncheckedSpaceIds.length} drills`} before starting; their space requirements are not recorded.`] : []
   const assignment = createPractice(title, drills, { id: id || `mix-${hash}`, revision: revision || 'v1' })
   return {
     assignment, context: checkedContext, seed: String(seed), skills,
-    warnings, uncheckedSpaceIds,
+    focusDrillIds: focus.length ? drills.filter(matchesFocus).map(drill => drill.id) : [],
+    warnings, uncheckedSpaceIds, canShuffle,
     eligibleCount: eligible.length, requestedCount: count, selectedCount: selected.length,
     explanation: `${selected.length < count ? `${selected.length} of ${count} requested drills fit. ` : ''}${uncheckedSpaceIds.length ? 'Your gear fits. Check the space needed before starting.' : hasBallWork ? 'Ball skills for your space and gear.' : 'Movement and coordination for your setup.'}`,
   }
