@@ -4,7 +4,7 @@ Two independent mobile walkthroughs on December 1, 2026 followed a featured prac
 
 | Priority | Status | Change | Acceptance check |
 | --- | --- | --- | --- |
-| 1 | In progress | Make set actions predictable. Emphasize the counter or timer, label exit and forward actions, and confirm the actual work before ending a set early. | At zero, partial and full counts the player can predict what a tap records. Timed sets visibly pause and resume. Undo remains reachable when available. |
+| 1 | Implemented on branch · ready for review | Make set actions predictable. Emphasize the counter or timer, label exit and forward actions, and confirm the actual work before ending a set early. | At zero, partial and full counts the player can predict what a tap records. Timed sets visibly pause and resume. Undo remains reachable when available. |
 | 2 | Open | During rest, show one immediate next set or drill. Offer a named list for switching drills. | Between sets the next label names the same drill and correct set. At a drill boundary it names the next drill. Switching and returning preserves recorded work. |
 | 3 | Open | Put the movement cue, dosage, essential setup and compact demo above the fold. Collapse repeated notes and settings. | At 390 × 844 the first cue and work controls are visible together. Opening the demo leaves the underlying layout stationary. |
 | 4 | Open | Give a realistic total practice duration and start prescribed warm-ups in their own phase. | A player can tell how much time to allow. They can skip a warm-up, and practices without one start the first drill directly. |
@@ -12,6 +12,10 @@ Two independent mobile walkthroughs on December 1, 2026 followed a featured prac
 | 6 | Open | Make History show the actual session origin and recorded work. | Featured, assigned and self-made runs remain distinguishable. Partial runs show real counts or measured time and offer Resume. |
 | 7 | Open | Label practice creation and make all drill filters discoverable. Keep search, With video, add buttons and the running count. | A player can find Agility and With video, add a drill and preview the resulting practice on a narrow phone. |
 | 8 | Open | Put the coach request's current action first. | Review practice leads during review, progress leads during publishing, and Text practice or Copy link leads when ready. Technical details and alert preferences are secondary. |
+
+## Item 1 verification
+
+The active dock keeps +1 rep in a fixed position and emphasizes Finish set when the player reaches the target. Ending early opens a confirmation with the actual reps or elapsed time. A timed set pauses before confirmation and can be resumed. The Playbook browser journey covers cancelling at zero and recording a partial count into History. The integration tests cover keeping a timer paused and recording only its checkpoint. A walkthrough using the Agility foundations catalog checked 1 of 15, cancellation, and advancing at 15 of 15. The desktop header link padding was also tightened after a 200% zoom check exposed horizontal overflow before entering the workout.
 
 ## Visual checks across the backlog
 

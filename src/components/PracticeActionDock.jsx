@@ -1,11 +1,11 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import FieldControls from './FieldControls.jsx'
-import { useState } from 'react'
+import Dialog from './Dialog.jsx'
 import '../styles/field-mode.css'
 import Icon from './Icon.jsx'
 import PlayPauseIcon from './PlayPauseIcon.jsx'
-import { formatClock } from './ui.jsx'
+import { Button, formatClock } from './ui.jsx'
 import '../styles/playbook-workout.css'
 
 // All work actions share one stable surface. Completing a set records actual
@@ -39,6 +39,7 @@ export default function PracticeActionDock({
   onActualChange
 }) {
   const [fieldMode, setFieldMode] = useState(false)
+  const [confirmRow, setConfirmRow] = useState(null)
   const panelRef = useRef(null)
   const focusedControl = useRef(null)
   useEffect(() => {
@@ -66,7 +67,8 @@ export default function PracticeActionDock({
     complete = phase === 'complete'
   const row = sets[currentSetIndex]
   const paused = ready ? row?.status === 'stopped' : rest ? restPaused : free && practicePaused
-  const counting = (working && drill?.mode === 'reps') || review
+  const recordingReps = working && drill?.mode === 'reps'
+  const counting = recordingReps || review
   const canStart = ready && !watch
   const playAction = canStart
     ? onPrimary
@@ -98,7 +100,13 @@ export default function PracticeActionDock({
   const lastSet = currentSetIndex >= Math.max(0, sets.length - 1)
   const finishesPractice = finalRow ?? (lastDrill && lastSet)
   const workForwardLabel = free || lastSet ? (finishesPractice ? 'Finish practice' : 'Next drill') : 'Finish set'
-  const nextLabel = complete
+  const recordPausedTime = ready && paused && drill?.mode === 'time'
+  const partialReps = recordingReps && Number(actualValue) < drill.reps
+  const partialTime = drill?.mode === 'time' && (
+    (working && remainingSeconds > 0) || (recordPausedTime && row.actual < drill.durationSec)
+  )
+  const early = partialReps || partialTime
+  const normalForwardLabel = complete
     ? 'Finish practice'
     : rest
       ? 'Skip rest'
@@ -107,9 +115,27 @@ export default function PracticeActionDock({
         : watch
           ? 'Mark reviewed'
           : workForwardLabel
-  const recordPausedTime = ready && paused && drill?.mode === 'time'
+  const nextLabel = early ? 'End set early' : normalForwardLabel
   const forwardAction = recordPausedTime ? onRecordStopped : onPrimary
   const nextEnabled = (!canStart || recordPausedTime) && !!forwardAction && !disabled
+  const requestForward = async () => {
+    if (!early) return forwardAction()
+    if (partialTime && working) {
+      // Freeze actual work before asking. Time spent reading the sheet is rest.
+      const result = await onStop?.()
+      const session = result?.activeSession
+      if (session?.currentRowId !== row?.id || session?.phase !== 'ready') return
+    }
+    setConfirmRow(row.id)
+  }
+  const canConfirm = confirmRow !== null && confirmRow === row?.id && (partialReps || recordPausedTime)
+  useEffect(() => {
+    setConfirmRow(null)
+  }, [row?.id])
+  const amount = recordPausedTime ? formatClock(Math.floor(row.actual || 0)) : Number(actualValue || 0)
+  const recordedAmount = recordPausedTime ? amount : `${amount} ${amount === 1 ? 'rep' : 'reps'}`
+  const clockProgress = totalSeconds > 0 && (rest || working) ? remainingSeconds / totalSeconds : 0
+  const progress = recordingReps ? Number(actualValue) / drill.reps : clockProgress
   const seconds = rest
     ? Math.ceil(remainingSeconds)
     : free
@@ -155,6 +181,8 @@ export default function PracticeActionDock({
       data-layout="playbook"
       data-field={fieldMode || undefined}
       data-phase={phase}
+      data-reps={recordingReps || undefined}
+      data-target-met={(recordingReps && Number(actualValue) >= drill.reps) || undefined}
       aria-label="Practice controls"
     >
       {!watch && (
@@ -218,11 +246,12 @@ export default function PracticeActionDock({
               </label>
               <button
                 type="button"
+                className={review ? undefined : 'qt-add-rep'}
                 onClick={() => changeCount(1)}
                 disabled={!onActualChange || Number(actualValue) >= (review ? 86400 : 10000)}
                 aria-label={review ? 'Add one second' : 'Add one repetition'}
               >
-                +
+                {review ? '+' : '+1 rep'}
               </button>
             </div>
           ) : (
@@ -256,6 +285,7 @@ export default function PracticeActionDock({
             disabled={!playAction || (canStart && disabled)}
           >
             <PlayPauseIcon playing={!!playAction && !canStart && !paused} />
+            <span>{canStart ? playLabel : paused ? 'Resume' : 'Pause'}</span>
           </button>
         )}
       </div>
@@ -267,7 +297,8 @@ export default function PracticeActionDock({
           disabled={!onQuit}
           aria-label="Quit practice"
         >
-          <Icon name="close" size={24} />
+          <Icon name="close" size={19} />
+          <span>Quit</span>
         </button>
         <div className="qt-control-context">
           <strong key={`${phase}-${currentSetIndex}`}>{context}</strong>
@@ -276,21 +307,13 @@ export default function PracticeActionDock({
         <button
           className="qt-control-edge qt-control-next"
           type="button"
-          onClick={nextEnabled ? forwardAction : undefined}
+          onClick={nextEnabled ? requestForward : undefined}
           disabled={!nextEnabled}
           aria-label={nextLabel}
-          title={
-            working
-              ? free
-                ? finishesPractice
-                  ? 'Record the final drill'
-                  : 'Record this drill and move on'
-                : 'Record the work completed in this set'
-              : nextLabel
-          }
+          data-partial={early || undefined}
         >
-          <Icon name="forward" size={25} />
-          {(complete || rest || review || watch) && <span>{complete ? 'Save' : rest ? 'Skip rest' : 'Confirm'}</span>}
+          <Icon name={early ? 'stop' : 'forward'} size={20} />
+          <span>{nextLabel}</span>
         </button>
       </div>
       {(rest || review || onUndo) && (
@@ -331,10 +354,36 @@ export default function PracticeActionDock({
           )}
         </div>
       )}
+      {canConfirm && (
+        <Dialog
+          title="End this set early?"
+          onClose={() => setConfirmRow(null)}
+          actions={(close) => (
+            <>
+              <Button variant="secondary" onClick={close}>
+                {recordPausedTime ? 'Keep paused' : 'Keep practicing'}
+              </Button>
+              <Button
+                disabled={!nextEnabled}
+                onClick={() => {
+                  setConfirmRow(null)
+                  forwardAction()
+                }}
+              >
+                Record {recordedAmount}
+              </Button>
+            </>
+          )}
+        >
+          <p>{drill.title} · Set {row.setNumber || currentSetIndex + 1}</p>
+          <p><strong>{amount} of {recordPausedTime ? formatClock(drill.durationSec) : `${drill.reps} reps`}</strong> completed.
+            {finishesPractice ? ' Recording this set finishes your practice.' : ''}</p>
+        </Dialog>
+      )}
       <div className="qt-control-progress" aria-hidden="true">
         <i
           style={{
-            transform: `scaleX(${totalSeconds > 0 && (rest || working) ? Math.max(0, Math.min(1, remainingSeconds / totalSeconds)) : 0})`
+            transform: `scaleX(${Math.max(0, Math.min(1, progress || 0))})`
           }}
         />
       </div>

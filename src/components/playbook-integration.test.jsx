@@ -262,7 +262,12 @@ describe('Playbook connected React flows with durable local storage', () => {
         else expect(active.timer.elapsedBefore).toBe(1)
       })
       elapsed += 1000
-      await user.click(button('Finish practice'))
+      if (mode === 'time') {
+        await user.click(button('End set early'))
+        await user.click(await screen.findByRole('button', { name: 'Record 0:02', exact: true }))
+      } else {
+        await user.click(button('Finish practice'))
+      }
       await screen.findByRole('heading', {
         name: mode === 'practice' ? 'Practice complete' : 'Session saved',
         exact: true
@@ -280,7 +285,12 @@ describe('Playbook connected React flows with durable local storage', () => {
     await user.click(button('Pause set'))
     await waitFor(async () => expect((await state()).activeSession?.phase).toBe('ready'))
     elapsed += 2000
-    await user.click(button('Finish practice'))
+    await user.click(button('End set early'))
+    await user.click(button('Keep paused'))
+    await screen.findByRole('button', { name: 'Resume set' })
+    await user.click(button('End set early'))
+    elapsed += 3000
+    await user.click(button('Record 0:01'))
     await screen.findByRole('heading', { name: 'Session saved', exact: true })
     const saved = await state()
     expect(saved.activeSession).toBeNull()
@@ -336,7 +346,12 @@ describe('Playbook connected React flows with durable local storage', () => {
         else expect(resumed.timer.elapsedBefore).toBe(1)
       })
       elapsed += 1000
-      await user.click(button('Finish practice'))
+      if (mode === 'time') {
+        await user.click(button('End set early'))
+        await user.click(await screen.findByRole('button', { name: 'Record 0:02', exact: true }))
+      } else {
+        await user.click(button('Finish practice'))
+      }
       await screen.findByRole('heading', {
         name: mode === 'practice' ? 'Practice complete' : 'Session saved',
         exact: true
@@ -376,7 +391,8 @@ describe('Playbook connected React flows with durable local storage', () => {
     await waitFor(async () => expect((await state()).activeSession?.phase).toBe('working'))
     await fill(screen.getByRole('spinbutton', { name: 'Repetitions completed', exact: true }), '4')
     elapsed += 1000
-    await user.click(button('Finish practice'))
+    await user.click(button('End set early'))
+    await user.click(button('Record 4 reps'))
     await screen.findByRole('heading', { name: 'Session saved', exact: true })
     const recorded = (await state()).sessions[0]
     expect(recorded.rows[0].actual).toBe(4)
