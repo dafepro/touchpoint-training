@@ -70,6 +70,56 @@ test('rest names the immediate drill and set and starts only that work', async (
   await expect(dock.getByRole('spinbutton')).toHaveValue('3')
 })
 
+test('a self-built practice shows the movement and preserves work time through its guide', async ({ page }) => {
+  const button = name => page.getByRole('button', { name, exact: true })
+  const easy = 'Easy touches to get moving'
+  const sequence = 'Choose a touch sequence'
+  await button('Create practice').click()
+  await button('Add drill').click()
+  const picker = page.getByRole('dialog', { name: 'Add drills' })
+  for (const title of [easy, sequence]) {
+    await picker.getByRole('searchbox', { name: 'Search drills' }).fill(title)
+    await picker.getByRole('button', { name: `Add ${title}`, exact: true }).click()
+  }
+  await button('Done · 2 drills in practice').click()
+  await button('Start practice').click()
+
+  const dock = page.getByRole('region', { name: 'Practice controls' })
+  const cue = page.locator('.pb-movement')
+  const timer = dock.getByRole('timer', { name: 'Work time remaining' })
+  await expect(page.getByRole('heading', { name: easy, level: 1 })).toBeVisible()
+  await expect(cue).toContainText(/walk.*ball/i)
+  await expect(cue).toContainText(/(?:turn|chang\w* direction).*before.*edge/i)
+  await expect(cue).not.toContainText(/place four cones/i)
+  await expect(timer).not.toHaveText('1:30')
+  await button('Drill guide').click()
+  const guide = page.getByRole('dialog', { name: easy })
+  await expect(guide).toContainText(/four cones/i)
+  const pausedDock = page.locator('.qt-workout-controls')
+  const pausedTimer = pausedDock.locator('[role="timer"]')
+  await expect(pausedDock).toHaveAttribute('data-phase', 'ready')
+  const pausedAt = await pausedTimer.textContent()
+  await page.waitForTimeout(1100) // Reading the guide must not consume a second of work.
+  await expect(pausedTimer).toHaveText(pausedAt)
+  await guide.getByRole('button', { name: 'Close dialog' }).click()
+  await expect(button('Drill guide')).toBeFocused()
+  await expect(timer).toHaveText(pausedAt)
+  await button('Resume set').click()
+  await expect(timer).not.toHaveText(pausedAt)
+
+  await button('End set early').click()
+  await page.getByRole('dialog', { name: 'End this set early?' }).getByRole('button', { name: /^Record / }).click()
+  await expect(dock).toHaveAttribute('data-phase', 'rest')
+  await expect(dock).toContainText(sequence)
+  await expect(dock.getByRole('timer', { name: 'Rest time remaining' })).toBeVisible()
+  await expect(cue).toHaveCount(0)
+  await button('Start set 1').click()
+  await expect(page.getByRole('heading', { name: sequence, level: 1 })).toBeVisible()
+  await expect(cue).toContainText(/(?:four|4) inside touches.*sole roll.*short dribble/i)
+  await expect(cue).not.toContainText(/stay inside the 4/i)
+  await noHorizontalOverflow(page)
+})
+
 test('one cue stays in view and drill guidance opens on demand without moving work controls', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   const plan = structuredClone(catalog)
@@ -94,6 +144,7 @@ test('one cue stays in view and drill guidance opens on demand without moving wo
   await expect(page.locator('[data-motion-snapshot], .qt-content-enter, .qt-dock-enter')).toHaveCount(0)
   const cue = page.getByText('Tap the ball between your feet.', { exact: true })
   await expect(page.getByText('Hold for 2 seconds.', { exact: true })).toBeVisible()
+  await expect(page.locator('.pb-movement')).toContainText('Repeat on the other foot.')
   const cueTop = (await cue.boundingBox()).y
   const dockTop = (await dock.boundingBox()).y
   for (const element of [cue, button('Drill guide'), button('Watch demonstration'), page.getByLabel('Practice targets')]) {
@@ -116,7 +167,7 @@ test('one cue stays in view and drill guidance opens on demand without moving wo
   await inGuideNote.click()
   await expect(page.getByRole('dialog').getByText(assignment.note, { exact: true })).toBeVisible()
   await expect(page.getByRole('dialog')).toContainText('Put two cones on a clear patch of ground.')
-  await expect(page.getByText('Repeat on the other foot.', { exact: true })).toBeVisible()
+  await expect(page.getByRole('dialog').getByText('Repeat on the other foot.', { exact: true })).toBeVisible()
   await button('Close dialog').click()
   await expect(button('Drill guide')).toBeFocused()
   await expect(page.getByText('Turn at the cone.', { exact: true })).toHaveCount(0)

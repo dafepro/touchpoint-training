@@ -1,9 +1,17 @@
-import { skillWorkouts } from '../data/skill-workouts.js'
-import { movementWorkouts } from '../data/movement-workouts.js'
+import { skillCuesByMedia, skillWorkouts } from '../data/skill-workouts.js'
+import { movementCuesByMedia, movementWorkouts } from '../data/movement-workouts.js'
 
 // Public, original starter practices. Trainer assignments remain in the separate
 // approved catalog; starting a template never assigns it or edits that catalog.
 export const standardWorkouts = [...skillWorkouts, ...movementWorkouts]
+// Builder and shared copies receive new occurrence IDs. They retain the original
+// media ID. Only use a library cue while the player's written directions match.
+export function standardMovementCue(drill) {
+  const mediaId = drill.media?.id
+  const entry = skillCuesByMedia.get(mediaId) ?? movementCuesByMedia.get(mediaId)
+  return entry && entry.instructions === drill.instructions ? entry.cue : undefined
+}
+
 export function standardDrills() {
   const drills = standardWorkouts.flatMap(item => item.assignment.drills)
   const family = drill => /^std-move-.+-(warmup|cooldown)$/.exec(drill.id)?.[1]

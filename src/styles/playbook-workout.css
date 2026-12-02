@@ -211,6 +211,8 @@
 .pb-warmup-progress::-webkit-progress-value { background: #647951; }
 .pb-warmup-progress::-moz-progress-bar { background: #647951; }
 .pb-movement .pb-cue-tempo { margin-top: 4px; font-size: 14px; line-height: 1.45; }
+.qt-coaching-brief p.qt-guide-equipment { color: var(--qt-muted); font-size: 13px; }
+.qt-coaching-brief p + .qt-guide-equipment { margin-top: 6px; }
 
 .pb-cooldown-actions {
   display: flex;

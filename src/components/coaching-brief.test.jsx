@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { coachingBrief } from './CoachingBrief.jsx'
+import { activeGuidance, coachingBrief } from '../domain/drill-guidance.js'
 import PracticeView from '../views/PracticeView.jsx'
 
 describe('instruction-first practice', () => {
@@ -15,6 +15,27 @@ describe('instruction-first practice', () => {
     expect(coachingBrief({ instructions: 'Setup: Ball and two markers.\n\nTap between your feet.\nKeep it close.' })).toMatchObject({
       setup: ['Ball and two markers.'], steps: ['Tap between your feet.'], focus: ['Keep it close.'],
     })
+  })
+  it('recovers the movement from an older inline setup while keeping separate setup paragraphs intact', () => {
+    const inline = { instructions: 'Setup: Mark a lane. Leave room to turn. Walk to the end. Jog back. Focus: Relax your shoulders.' }
+    expect(coachingBrief(inline)).toMatchObject({
+      setup: ['Mark a lane. Leave room to turn.'], steps: ['Walk to the end.', 'Jog back.'], focus: ['Relax your shoulders.']
+    })
+    const custom = { instructions: 'Setup: Mark a lane. Walk it first to check the surface.\nPass the ball through the gate.' }
+    expect(coachingBrief(custom)).toMatchObject({
+      setup: ['Mark a lane. Walk it first to check the surface.'], steps: ['Pass the ball through the gate.']
+    })
+  })
+  it('uses authored action, hold and foot directions on an unstructured personal drill', () => {
+    const drill = { instructions: 'Use a ball and two cones. Roll to the marker. Then pull the ball back. Pause for two counts. Keep the same foot on the ball through the turn. Focus: Look up.' }
+    const brief = coachingBrief(drill)
+    expect(brief.setup).toEqual(['Use a ball and two cones.'])
+    expect(activeGuidance(drill, brief)).toEqual({
+      heading: 'Do the drill', cue: 'Roll to the marker.',
+      details: ['Then pull the ball back.', 'Pause for two counts.', 'Keep the same foot on the ball through the turn.']
+    })
+    const first = { instructions: 'Use the inside of your foot to guide the ball left. Keep it close.' }
+    expect(activeGuidance(first, coachingBrief(first)).cue).toBe('Use the inside of your foot to guide the ball left.')
   })
   it('shows compact help beside the title and keeps targets and instructions on the page', () => {
     const drill = { id: 'timed', title: 'Touch drill', mode: 'time', sets: 3, durationSec: 45, restSec: 20, side: 'each', instructions: 'Receive and turn.', media: { id: 'demo', status: 'approved', path: '/media/demo' } }
