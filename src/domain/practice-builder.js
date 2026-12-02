@@ -100,9 +100,28 @@ export function savePractice(storage, key, expected, assignment) {
   const next = [checked, ...practices.filter(item => item.id !== checked.id)]
   if (next.length > 100) throw new Error('This device already has 100 saved practices.')
   const source = JSON.stringify({ version: 1, practices: next })
-  if (source.length > 2_000_000) throw new Error('Saved practice storage is full. Your draft is still available to share.')
+  if (source.length > 2_000_000) throw new Error('Saved practice storage is full. Remove a practice from My playbook and try again.')
   storage.setItem(key, source)
   return { practices: next, source }
+}
+
+// Seeds and occurrence IDs may differ for the very same suggested lineup.
+// Keep every authored field, prescription and position when comparing snapshots.
+export function findSavedMix(practices, assignment) {
+  const lineup = practice => JSON.stringify(practice.drills.map(({ id, ...drill }) => drill))
+  const wanted = lineup(assignment)
+  return practices.find(practice => practice.id.startsWith('mix-') &&
+    practice.title === assignment.title && (practice.note || '') === (assignment.note || '') &&
+    lineup(practice) === wanted)
+}
+
+export function saveSuggestedMix(storage, key, assignment) {
+  const source = storage.getItem(key)
+  const practices = readSavedPractices(source)
+  if (findSavedMix(practices, assignment)) return { practices, source }
+  if (practices.some(item => item.id === assignment.id))
+    throw new Error('A different practice already uses this mix ID. Your saved lineup is still in My playbook.')
+  return savePractice(storage, key, source, assignment)
 }
 
 // A star is membership in My practices. Removing a saved snapshot never removes history.

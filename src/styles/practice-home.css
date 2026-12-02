@@ -257,6 +257,12 @@
 .pb-home .pb-home-collection .pb-section-heading h2 {
   font: 600 18px var(--qt-body);
 }
+.pb-library-card .pb-practice-choice .pb-saved-lineup {
+  display: block;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.pb-saved-lineup .qt-icon { vertical-align: -2px; }
 .pb-home .pb-home-collection .qt-empty {
   padding: 20px;
   border-style: solid;

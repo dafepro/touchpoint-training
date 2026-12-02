@@ -1,12 +1,11 @@
 import { useId, useMemo, useRef, useState } from 'react'
 import { generateRandomPractice, DEFAULT_RANDOM_CONTEXT, RANDOM_SETUP_CHOICES } from '../domain/random-practice.js'
-import PracticeSequence from '../components/PracticeSequence.jsx'
+import SuggestedMixPreview from '../components/SuggestedMixPreview.jsx'
 import { Button, Notice, countLabel } from '../components/ui.jsx'
 import Icon from '../components/Icon.jsx'
 import Dialog from '../components/Dialog.jsx'
 import Reveal from '../components/Reveal.jsx'
 import Disclosure from '../components/Disclosure.jsx'
-import PracticePreparation from '../components/PracticePreparation.jsx'
 import { SKILL_REGISTRY } from '../domain/metadata.js'
 import { skillLabel } from '../domain/drill-selection.js'
 import '../styles/practice-mix.css'
@@ -14,13 +13,7 @@ import '../styles/practice-mix.css'
 const commonFocus = ['', 'futbol:ball-control', 'futbol:dribbling', 'futbol:first-touch', 'futbol:passing', 'futbol:shooting', 'futbol:agility', 'futbol:defending']
 const otherSkills = Object.keys(SKILL_REGISTRY).filter(skill => !commonFocus.includes(skill)).sort()
 
-function focusCoverage(matches, total, focus) {
-  if (matches === 1) return total === 1 ? `1 drill trains ${focus}` : `1 of ${total} drills targets ${focus}`
-  if (total === 2 && matches === 2) return `Both drills train ${focus}`
-  return `${matches === total ? 'All' : matches + ' of'} ${total} drills train ${focus}`
-}
-
-export default function RandomPracticeView({ library, history = [], onStart, onOpenDrill, onWatchDrill, disabled = false, initialSeed }) {
+export default function RandomPracticeView({ library, history = [], onStart, onSave, isSaved, saveDisabled, onOpenDrill, onWatchDrill, disabled = false, initialSeed }) {
   const [seed, setSeed] = useState(() => initialSeed || crypto.randomUUID())
   const [context, setContext] = useState(() => structuredClone(DEFAULT_RANDOM_CONTEXT))
   const [setupOpen, setSetupOpen] = useState(false)
@@ -39,7 +32,6 @@ export default function RandomPracticeView({ library, history = [], onStart, onO
   const equipment = name => setContext(value => ({ ...value, equipment: value.equipment.includes(name) ? value.equipment.filter(item => item !== name) : [...value.equipment, name] }))
   const focusName = focus && skillLabel(focus)
   const focusMismatch = proposal.code === 'no-focus-match'
-  const matches = proposal.focusDrillIds?.length || 0
   const setupSummary = [
     context.setting === 'indoor' ? 'Indoors' : 'Outdoors',
     `${context.space.lengthM} × ${context.space.widthM} m`,
@@ -142,28 +134,14 @@ export default function RandomPracticeView({ library, history = [], onStart, onO
         {proposal.error}
       </Notice>
     ) : (
-      <section className="pb-proposal" aria-label="Random practice proposal">
-        <div className="pb-mix-heading">
-          <h2>{proposal.assignment.title}</h2>
-          <p role="status">{focus ? focusCoverage(matches, proposal.selectedCount, focusName.toLowerCase()) : countLabel(proposal.selectedCount, 'drill')}</p>
-        </div>
-        {proposal.selectedCount < count && <p className="qt-fine-print">{proposal.selectedCount} of {count} requested drills fit this setup.</p>}
-        {proposal.warnings.map(warning => <p className="pb-proposal-warning" key={warning}><Icon name="info" size={14} />{warning}</p>)}
-        <div className="pb-mix-start">
-          <Button className="pb-practice-start" icon="forward" aria-label="Start this practice" disabled={disabled} onClick={() => onStart(proposal.assignment)}>
-            Start
-          </Button>
-          <PracticePreparation practice={proposal.assignment} compact />
-        </div>
-        <PracticeSequence key={proposal.assignment.id} drills={proposal.assignment.drills} onOpenDrill={onOpenDrill} onWatchDrill={onWatchDrill} compact
-          focusDrillIds={matches < proposal.selectedCount ? proposal.focusDrillIds : undefined} focusLabel={focusName} />
-      </section>
+      <SuggestedMixPreview key={JSON.stringify([context, focus, count, videoOnly, allowUnknownSpace])}
+        original={proposal} focusName={focusName} onShuffle={() => setSeed(crypto.randomUUID())}
+        onStart={onStart} onSave={onSave} isSaved={isSaved} saveDisabled={saveDisabled}
+        onOpenDrill={onOpenDrill} onWatchDrill={onWatchDrill} disabled={disabled} />
     )}
-    {!focusMismatch && <div className="pb-editor-actions">
-      {!proposal.assignment && <Button icon="forward" disabled>Start this practice</Button>}
-      <Button variant="secondary" icon="shuffle" disabled={disabled || !proposal.canShuffle}
-        onClick={() => setSeed(crypto.randomUUID())}>Shuffle again</Button>
+    {proposal.error && !focusMismatch && <div className="pb-editor-actions">
+      <Button icon="forward" disabled>Start this practice</Button>
+      <Button variant="secondary" icon="shuffle" disabled>Shuffle again</Button>
     </div>}
-    {!proposal.error && !proposal.canShuffle && <p className="qt-fine-print">Only one lineup fits these choices.</p>}
   </div>
 }

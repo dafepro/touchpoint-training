@@ -90,7 +90,7 @@ export default function Dialog({ title, children, onClose, actions, className = 
           </button>
         </header>
         <div key={title} className="qt-dialog-body">
-          {children}
+          {typeof children === 'function' ? children(requestClose) : children}
         </div>
         {actionContent && <div className="qt-dialog-actions">{actionContent}</div>}
       </div>

@@ -111,3 +111,124 @@ test('a player can change the focus or fix their setup when no focused drill fit
   await button('Start this practice').click()
   await expect(page.getByRole('heading', { name: wall, exact: true, level: 1 })).toBeVisible()
 })
+
+const swapDrills = [
+  { title: 'Cone square', time: 25, sets: 1, dose: '1 × 25 sec' },
+  { title: 'Sole rolls', reps: 6, sets: 2, dose: '2 × 6 reps' },
+  { title: 'Gate touches', time: 35, sets: 2, dose: '2 × 35 sec' },
+  { title: 'Outside cuts', reps: 8, sets: 3, dose: '3 × 8 reps' }
+]
+
+async function openVideoMix(page, candidates) {
+  const plan = structuredClone(catalog)
+  const sample = plan.assignments[0].drills[0]
+  plan.assignments[0].drills = candidates.map(({ title, reps, time, sets }, index) => {
+    const id = 'e2e-swap-' + index
+    return {
+      ...sample, id, title, media: { id, status: 'approved', path: '/media/' + id },
+      restSec: 10, sets, ...(time ? { mode: 'time', durationSec: time } : { mode: 'reps', reps })
+    }
+  })
+  // Preserve an additional drill whose wall requirement makes it ineligible.
+  plan.assignments[1].drills = [plan.assignments[1].drills[1]]
+  await page.route('**/api/catalog', route => route.fulfill({ json: plan }))
+  await page.reload()
+  const proposal = await openMix(page)
+  const setup = page.getByRole('button', { name: /Your setup/ })
+  await setup.click()
+  await page.getByRole('checkbox', { name: 'Only drills with a demonstration' }).check()
+  await setup.click()
+  await pickFocus(page, page.getByRole('button', { name: 'Choose focus', exact: true }), 'Ball control')
+  await expect(proposal.getByRole('heading', { name: 'Ball control mix' })).toBeVisible()
+  return proposal
+}
+
+test('a player swaps one drill and reopens either saved version with its original targets', async ({ page }) => {
+  const proposal = await openVideoMix(page, swapDrills)
+  const button = (scope, name) => scope.getByRole('button', { name, exact: true })
+  const names = proposal.locator('.pb-drill-name strong')
+  const doses = proposal.locator('.pb-drill-name small')
+  await expect(names).toHaveCount(3)
+  const original = await names.allTextContents()
+  const originalDoses = await doses.allTextContents()
+  const target = 1
+  const alternative = swapDrills.find(drill => !original.includes(drill.title))
+  const edited = original.with(target, alternative.title)
+  const editedDoses = originalDoses.with(target, alternative.dose)
+
+  await button(page, 'Save mix').click()
+  await expect(button(page, 'Saved to My playbook')).toBeVisible()
+  await expect(names).toHaveText(original)
+  const swap = button(page, 'Swap a drill')
+  await swap.click()
+  const lineup = page.getByRole('dialog', { name: 'Swap a drill', exact: true })
+  const currentSlot = button(lineup, 'Swap ' + original[target])
+  await expect(currentSlot).toHaveAccessibleDescription(originalDoses[target])
+  await currentSlot.click()
+  const replacements = page.getByRole('dialog', { name: 'Replace drill 2', exact: true })
+  await expect(replacements.getByText(original[target] + ' · ' + originalDoses[target], { exact: true })).toBeVisible()
+  await expect(replacements.getByRole('button', { name: /^Use / })).toHaveCount(1)
+  const use = button(replacements, 'Use ' + alternative.title)
+  await expect(use).toHaveAccessibleDescription(alternative.dose)
+  await noHorizontalOverflow(page)
+  await use.click()
+  await expect(replacements).toHaveCount(0)
+  await expect(swap).toBeFocused()
+  await expect(names).toHaveText(edited)
+  await expect(doses).toHaveText(editedDoses)
+  await button(page, 'Save mix').click()
+  await expect(button(page, 'Saved to My playbook')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Practice controls' })).toHaveCount(0)
+
+  await page.goto('/')
+  await button(page, 'My playbook').click()
+  const tabs = page.getByRole('group', { name: 'Your practices' })
+  await tabs.getByRole('button', { name: /^Recent/ }).click()
+  await expect(page.getByRole('heading', { name: 'No recent practices' })).toBeVisible()
+  await tabs.getByRole('button', { name: /^Saved/ }).click()
+  const saved = page.getByLabel('Saved practices', { exact: true })
+  const cards = saved.getByRole('button', { name: /Ball control mix/ })
+  await expect(cards).toHaveCount(2)
+  const sheet = saved.getByRole('region', { name: 'Selected whole practice' })
+  for (const [lineupNames, lineupDoses] of [[original, originalDoses], [edited, editedDoses]]) {
+    const card = cards.filter({ hasText: lineupNames[target] })
+    await expect(card).toHaveCount(1)
+    await card.click()
+    await expect(sheet.locator('.pb-drill-name strong')).toHaveText(lineupNames)
+    await expect(sheet.locator('.pb-drill-name small')).toHaveText(lineupDoses)
+  }
+  await noHorizontalOverflow(page)
+  await button(sheet, 'Start this practice').click()
+  await expect(page.getByRole('heading', { level: 1, name: edited[0], exact: true })).toBeVisible()
+  await button(page, 'Drills 1 of 3').click()
+  const activeLineup = page.getByRole('dialog', { name: 'Drills in this practice' })
+  await expect(activeLineup.locator('.pb-picker-name strong')).toHaveText(edited)
+  await expect(activeLineup.locator('.pb-picker-name small')).toHaveText(editedDoses)
+})
+
+test('an exhausted swap pool explains why the lineup must stay as it is', async ({ page }) => {
+  const proposal = await openVideoMix(page, swapDrills.slice(0, 3))
+  const names = proposal.locator('.pb-drill-name strong')
+  await expect(names).toHaveCount(3)
+  const original = await names.allTextContents()
+  const swap = page.getByRole('button', { name: 'Swap a drill', exact: true })
+  await swap.focus()
+  await swap.press('Enter')
+  const picker = page.getByRole('dialog', { name: 'Swap a drill', exact: true })
+  const slot = picker.getByRole('button', { name: 'Swap ' + original[1], exact: true })
+  const exhausted = swapDrills.find(drill => drill.title === original[1])
+  await expect(slot).toHaveAccessibleDescription(exhausted.dose + ' · No other drill fits')
+  await slot.click()
+  const empty = page.getByRole('dialog', { name: 'Replace drill 2', exact: true })
+  await expect(empty.getByText(original[1] + ' · ' + exhausted.dose, { exact: true })).toBeVisible()
+  await expect(empty.getByRole('heading', { name: 'No other drill fits' })).toBeVisible()
+  await expect(empty.getByRole('button', { name: /^Use / })).toHaveCount(0)
+  await noHorizontalOverflow(page)
+  await empty.getByRole('button', { name: 'Back to lineup' }).click()
+  await expect(slot).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(picker).toHaveCount(0)
+  await expect(swap).toBeFocused()
+  await expect(names).toHaveText(original)
+  await expect(proposal.getByRole('button', { name: 'Start this practice' })).toBeEnabled()
+})

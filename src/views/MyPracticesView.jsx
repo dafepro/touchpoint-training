@@ -25,6 +25,8 @@ function PracticeCard({
   practice,
   chosen,
   starred,
+  showLineup,
+  recent,
   onSelect,
   onStart,
   onAdapt,
@@ -55,9 +57,14 @@ function PracticeCard({
       >
         <span>
           <strong>{practice.title}</strong>
-          <small>
-            {countLabel(practice.drills.length, 'drill')}
-            {starred && (
+          <small className={showLineup ? 'pb-saved-lineup' : undefined}>
+            {showLineup ? (
+              <span>
+                {practice.drills.slice(0, 5).map(drill => drill.title).join(' · ')}
+                {practice.drills.length > 5 && ` · +${practice.drills.length - 5} more`}
+              </span>
+            ) : countLabel(practice.drills.length, 'drill')}
+            {starred && (!showLineup || recent) && (
               <>
                 <span aria-hidden="true"> · </span>
                 <Icon name="star" size={12} /> Saved
@@ -143,6 +150,8 @@ export default function MyPracticesView({
   const recent = useMemo(() => recentPractices(history), [history])
   const tab = chosenTab === 'recent' ? 'recent' : 'saved'
   const collection = tab === 'saved' ? saved : recent
+  const titleCounts = new Map()
+  for (const practice of collection) titleCounts.set(practice.title, (titleCounts.get(practice.title) || 0) + 1)
   const list = collection.filter(
     (item) =>
       !query.trim() ||
@@ -209,6 +218,8 @@ export default function MyPracticesView({
                 practice={practice}
                 chosen={practice === chosen}
                 starred={savedKeys.has(practiceKey(practice))}
+                showLineup={practice.id.startsWith('mix-') || titleCounts.get(practice.title) > 1}
+                recent={tab === 'recent'}
                 onSelect={() => setSelected(practice === chosen ? '' : practiceKey(practice))}
                 onStart={(practice) => onStart(practice, tab === 'saved' ? 'saved' : 'repeat')}
                 onAdapt={onAdapt}

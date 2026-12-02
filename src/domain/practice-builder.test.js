@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { syntheticCatalog } from '../../fixtures/catalog.js'
-import { changePrescription, createPractice, decodePractice, drillLibrary, encodePractice, MAX_SHARE_LENGTH, practiceLink, readSavedPractices, savePractice, removeSavedPractice } from './practice-builder.js'
+import { changePrescription, createPractice, decodePractice, drillLibrary, encodePractice, findSavedMix, MAX_SHARE_LENGTH, practiceLink, readSavedPractices, savePractice, saveSuggestedMix, removeSavedPractice } from './practice-builder.js'
 import { rankTrainingDrills } from './recommendations.js'
 import { createSession } from './session.js'
 import { validateAssignment, validateCatalog } from './content.js'
@@ -10,6 +10,26 @@ const source = syntheticCatalog.assignments[0]
 const practice = () => createPractice('Touch & turn ⚽', structuredClone(source.drills), { id: 'personal-practice', revision: 'edition-1' })
 
 describe('personal practice composition and sharing', () => {
+  it('saves a mix alongside existing snapshots and deduplicates an identical lineup from another shuffle', () => {
+    let stored = null
+    const storage = { getItem: () => stored, setItem: (_, next) => { stored = next } }
+    const other = practice()
+    savePractice(storage, 'saved', null, other)
+    const mix = { ...practice(), id: 'mix-first', title: 'Dribbling mix' }
+    saveSuggestedMix(storage, 'saved', mix)
+    const same = { ...mix, id: 'mix-second', drills: mix.drills.map((d, i) => ({ ...d, id: `new-${i}` })) }
+    const afterFirst = stored
+    expect(findSavedMix(readSavedPractices(stored), same)).toEqual(mix)
+    expect(saveSuggestedMix(storage, 'saved', same).source).toBe(afterFirst)
+    const reordered = { ...same, drills: [...same.drills].reverse() }
+    saveSuggestedMix(storage, 'saved', reordered)
+    expect(readSavedPractices(stored)).toEqual([reordered, mix, other])
+    const changedTarget = { ...mix, drills: mix.drills.map((drill, i) => i ? drill : { ...drill, restSec: 360 }) }
+    expect(findSavedMix(readSavedPractices(stored), changedTarget)).toBeUndefined()
+    expect(() => saveSuggestedMix(storage, 'saved', changedTarget)).toThrow('different practice')
+    expect(readSavedPractices(stored)).toEqual([reordered, mix, other])
+  })
+
   it('round trips Unicode, ordering, prescriptions and metadata without carrying progress', () => {
     const original = practice()
     const token = encodePractice(original)

@@ -35,9 +35,11 @@ import { countLabel, Button, EmptyState, LoadingState, Notice, isVideoReview, is
 import BuildPracticeView from '../views/BuildPracticeView.jsx'
 import {
   createPractice,
+  findSavedMix,
   reusableDrills,
   readSavedPractices,
   savePractice,
+  saveSuggestedMix,
   removeSavedPractice
 } from '../domain/practice-builder.js'
 import TodayView from '../views/TodayView.jsx'
@@ -188,24 +190,28 @@ function TrainingExperienceView({
   }
   const isSaved = (assignment) => savedLibrary.practices.some((item) => practiceKey(item) === practiceKey(assignment))
   const isStarred = isSaved
-  const storePractice = (assignment) => {
+  const storePractice = (assignment, { mix = false } = {}) => {
     if (!savedLibrary.ready || savedLibrary.error)
       throw new Error(savedLibrary.error || 'Saved practices are still loading.')
-    if (isSaved(assignment)) return
+    if (!mix && isSaved(assignment)) return
     let saved
     try {
-      saved = savePractice(window.localStorage, libraryKey, savedLibrary.source, assignment)
+      saved = mix
+        ? saveSuggestedMix(window.localStorage, libraryKey, assignment)
+        : savePractice(window.localStorage, libraryKey, savedLibrary.source, assignment)
     } catch (failure) {
+      if (mix && failure.name === 'QuotaExceededError')
+        throw new Error('This device is out of storage. Free some space and try saving this mix again.')
       if (failure.name === 'QuotaExceededError')
         throw new Error('This device is out of storage. Keep the practice link, then free some space before saving.')
       throw failure
     }
     setSavedLibrary({ ...saved, error: null, ready: true })
   }
-  const keepPractice = (assignment) => {
+  const keepPractice = (assignment, { mix = false } = {}) => {
     try {
-      storePractice(assignment)
-      setLibraryView({ tab: 'saved', selected: practiceKey(assignment), query: '' })
+      storePractice(assignment, { mix })
+      setLibraryView({ tab: 'saved', selected: mix ? null : practiceKey(assignment), query: '' })
       setMessage('')
       return true
     } catch (failure) {
@@ -912,6 +918,9 @@ function TrainingExperienceView({
                       library={library}
                       history={progress.sessions}
                       onStart={(practice) => begin(practice, 'random')}
+                      onSave={(practice) => keepPractice(practice, { mix: true })}
+                      isSaved={(practice) => Boolean(findSavedMix(savedLibrary.practices, practice))}
+                      saveDisabled={!savedLibrary.ready || Boolean(savedLibrary.error) || readOnly || starting}
                       onOpenDrill={previewDrill}
                       onWatchDrill={watchDrill}
                       disabled={readOnly || starting}

@@ -86,6 +86,17 @@ describe('Playbook whole-practice entry', () => {
     expect(html).toContain('Make it fit today')
     expect(html).not.toContain('Add Close touches')
   })
+  it('identifies same-title suggested and imported mixes by their saved drill order while collapsed', () => {
+    const mix = {
+      ...assignment, id: 'mix-original', title: 'Ball control mix',
+      drills: [drill, { ...drill, id: 'sole', title: 'Sole rolls' }, { ...drill, id: 'wall', title: 'Wall passes' }]
+    }
+    const variation = { ...mix, id: 'shared-import', drills: [mix.drills[0], mix.drills[2], mix.drills[1]] }
+    const html = renderToStaticMarkup(<MyPracticesView saved={[mix, variation]} />)
+    expect(html).toContain('Close touches · Sole rolls · Wall passes')
+    expect(html).toContain('Close touches · Wall passes · Sole rolls')
+    expect(html).not.toContain('Selected whole practice')
+  })
   it('keeps only same-origin approved media in miniature previews', () => {
     const html = renderToStaticMarkup(
       <PracticeSequence
