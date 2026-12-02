@@ -1,12 +1,8 @@
-import { coachTotalMinutes, prescribedCooldown, prescribedWarmup } from '../domain/practice-timing.js'
 import { durationLabel } from '../domain/drill-selection.js'
 import Icon from './Icon.jsx'
-import { practicePreparation } from '../domain/practice-preparation.js'
+import { practiceDuration, practicePreparation } from '../domain/practice-preparation.js'
 import '../styles/practice-preparation.css'
 
-function minutes(seconds) {
-  return `${Math.max(1, Math.ceil(seconds / 60))} min`
-}
 function players(group) {
   if (!group) return 'Not specified'
   if (group.varies) return 'Varies by drill'
@@ -17,23 +13,15 @@ function players(group) {
 }
 
 export default function PracticePreparation({ practice, compact = false }) {
-  const info = practicePreparation(practice)
-  const cooldown = prescribedCooldown(practice)
-  const warmup = prescribedWarmup(practice)
-  const total = coachTotalMinutes(practice.note)
-  const knownSeconds = info.workSeconds + info.restSeconds + (warmup?.durationSec || 0) + (cooldown?.durationSec || 0)
-  const openEnded = info.openEnded || warmup?.durationSec === null || cooldown?.durationSec === null
-  let time = info.reviewOnly ? 'At your pace' : 'Self-paced'
-  if (total && !info.reviewOnly) time = `Allow ${total} min`
-  else if (!openEnded && knownSeconds > 0) time = `About ${minutes(knownSeconds)} + setup`
-  else if (knownSeconds >= 60) time = `At least ${Math.floor(knownSeconds / 60)} min`
   if (compact)
     return (
       <p className="pb-duration">
         <Icon name="clock" size={16} />
-        {time}
+        {practiceDuration(practice).timeLabel}
       </p>
     )
+  const info = practicePreparation(practice)
+  const { timeLabel, warmup } = info
   return (
     <section className="pb-preparation" aria-label="Before you start">
       <dl className="pb-preparation-facts">
@@ -42,7 +30,7 @@ export default function PracticePreparation({ practice, compact = false }) {
             <Icon name="clock" size={18} />
             <span className="qt-visually-hidden">Time</span>
           </dt>
-          <dd>{time}
+          <dd>{timeLabel}
             {warmup && <small>{warmup.durationSec ? `${durationLabel(warmup.durationSec)} warm-up` : 'Warm-up first'}</small>}
           </dd>
         </div>

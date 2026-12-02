@@ -60,6 +60,105 @@ describe('random practice proposals', () => {
     }
   })
 
+  it('uses as many compatible focus drills as will fit and marks their final occurrence IDs', () => {
+    const focusSkills = ['futbol:balance']
+    const focused = [sample('steady-cooldown', focusSkills[0]), sample('steady', focusSkills[0])]
+    const blocked = sample('partner', focusSkills[0], { participants: { min: 2, roles: [] } })
+    const library = [...focused, blocked, sample('ball'), sample('passing', 'futbol:passing')]
+    for (const seed of [0, 1, 42]) {
+      const result = generateRandomPractice(library, { context, focusSkills, seed })
+      expect(result.assignment.title).toBe('Balance mix')
+      const drills = result.assignment.drills
+      expect(drills).toHaveLength(3)
+      expect(drills.map(drill => drill.title)).not.toContain(blocked.title)
+      expect(drills.at(-1).title).toBe(focused[0].title)
+      const requested = drills.filter(drill => focused.some(source => source.title === drill.title))
+      expect(result.focusDrillIds).toEqual(requested.map(drill => drill.id))
+      expect(result.focusDrillIds).toHaveLength(2)
+      const single = generateRandomPractice(library, { context, focusSkills, seed, count: 1 })
+      expect(single.focusDrillIds).toEqual([single.assignment.drills[0].id])
+    }
+  })
+
+  it('keeps the previous mixed-practice identity and distinguishes the same lineup with a different focus', () => {
+    const sole = sample('sole')
+    sole.metadata.tags.push('futbol:agility')
+    const mix = (focusSkills = []) => generateRandomPractice([sole], { context, seed: 'same', now: 1000, focusSkills })
+    const balanced = mix(), control = mix(['futbol:control']), agility = mix(['futbol:agility'])
+    expect(balanced.assignment.id).toBe('mix-i4f0o9')
+    expect(balanced.focusDrillIds).toEqual([])
+    expect(control.assignment.title).toBe('Ball control mix')
+    expect(control).toEqual(mix(['futbol:ball-control']))
+    expect(new Set([balanced.assignment.id, control.assignment.id, agility.assignment.id]).size).toBe(3)
+  })
+
+  it('distinguishes a missing focus from a changeable setup or demonstration filter', () => {
+    const tag = 'futbol:passing'
+    const pass = sample('pass', tag)
+    const control = sample('passing-in-title-only')
+    const goal = sample('goal', tag, { equipment: ['goal'] })
+    goal.media = { id: 'demo', status: 'approved', path: '/media/demo' }
+    const unmeasured = sample('unmeasured', tag)
+    delete unmeasured.metadata.requirements.space
+    const mix = (drills, options = {}) => generateRandomPractice([control, ...drills], { context, seed: 'focus', focusSkills: [tag], ...options })
+    const mismatch = reason => expect.objectContaining({ code: 'no-focus-match', reason, message: expect.stringContaining('passing') })
+    expect(() => mix([{ ...pass, mode: 'watch' }])).toThrow(mismatch('no-drills'))
+    expect(() => mix([goal])).toThrow(mismatch('setup'))
+    expect(() => mix([pass], { videoOnly: true })).toThrow(mismatch('video'))
+    expect(() => mix([goal, pass], { videoOnly: true })).toThrow(mismatch('video'))
+    expect(mix([pass]).focusDrillIds).toHaveLength(1)
+    expect(() => mix([unmeasured])).toThrow(mismatch('unlisted-space'))
+    expect(mix([unmeasured], { allowUnknownSpace: true }).uncheckedSpaceIds).toHaveLength(1)
+    expect(mix([goal], { context: { ...context, equipment: ['goal'] } }).focusDrillIds).toHaveLength(1)
+  })
+
+  it.each([
+    [{ equipment: ['ball', 'wall'] }, 'have a wall', { equipment: ['ball', 'cones', 'wall'] }],
+    [{ space: { lengthM: 12, widthM: 8 } }, 'have 12 × 8 m of clear space', { space: { lengthM: 12, widthM: 12 } }],
+    [{ settings: ['indoor'] }, 'train indoors', { setting: 'indoor' }],
+    [{ participants: { min: 2, max: 2, roles: [] } }, 'train with a partner', { participants: { count: 2, roles: [] } }],
+  ])('names a setup change that unlocks the actual drill', (requirements, change, fix) => {
+    const drill = sample('pass', 'futbol:passing', requirements)
+    const mix = current => generateRandomPractice([drill], { context: current, focusSkills: ['futbol:passing'] })
+    expect(() => mix(context)).toThrow(expect.objectContaining({
+      code: 'no-focus-match', reason: 'setup', message: `One passing drill fits if you ${change}.`,
+    }))
+    expect(mix({ ...context, ...fix }).focusDrillIds).toHaveLength(1)
+  })
+
+  it('mentions both blockers when a written drill also needs setup changes', () => {
+    const drill = sample('wall-pass', 'futbol:passing', { equipment: ['ball', 'wall'] })
+    const mix = (current, videoOnly) => generateRandomPractice([drill], { context: current, videoOnly, focusSkills: ['futbol:passing'] })
+    expect(() => mix(context, true)).toThrow(expect.objectContaining({
+      reason: 'setup', message: 'One passing drill fits if you turn off the demonstration filter and have a wall.',
+    }))
+    expect(() => mix(context, false)).toThrow(expect.objectContaining({ reason: 'setup' }))
+    expect(mix({ ...context, equipment: ['ball', 'wall'] }, false).focusDrillIds).toHaveLength(1)
+  })
+
+  it('only suggests settings the player can select, preferring the closest realistic match', () => {
+    const tag = 'futbol:passing'
+    const unavailable = [
+      sample('mat', tag, { equipment: ['mat'] }),
+      sample('large', tag, { space: { lengthM: 25, widthM: 6 } }),
+      sample('three', tag, { participants: { min: 3, roles: [] } }),
+      sample('role', tag, { participants: { min: 2, roles: ['keeper'] } }),
+    ]
+    const mix = candidates => generateRandomPractice(candidates, { context, focusSkills: [tag] })
+    expect(() => mix(unavailable)).toThrow(expect.objectContaining({ reason: 'unavailable-setup' }))
+    const wall = sample('wall', tag, { equipment: ['wall'] })
+    const severalChanges = sample('indoor-wall', tag, { equipment: ['wall'], settings: ['indoor'] })
+    expect(() => mix([...unavailable, severalChanges, wall])).toThrow('One passing drill fits if you have a wall.')
+  })
+
+  it('only offers a one-drill shuffle when another first pick is possible', () => {
+    const a = sample('p1', 'futbol:passing'), b = sample('p2', 'futbol:passing')
+    const extras = [sample('balance', 'futbol:balance'), sample('control')]
+    const mix = library => generateRandomPractice(library, { context, count: 1, focusSkills: ['futbol:passing'] })
+    expect(mix([a, ...extras])).toMatchObject({ eligibleCount: 3, canShuffle: false })
+    expect(mix([a, b, ...extras]).canShuffle).toBe(true)
+  })
+
   it('honestly names a ball-only setup as movement when no ball skills fit', () => {
     const ballOnly = { ...DEFAULT_RANDOM_CONTEXT, equipment: ['ball'] }
     const result = generateRandomPractice(standardDrills(), { context: ballOnly, seed: 2 })

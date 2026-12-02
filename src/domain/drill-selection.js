@@ -54,6 +54,11 @@ export function draftMatchesPractice(draft, practice) {
   )
 }
 
+export function skillLabel(tag) {
+  const name = tag.replace(/^futbol:/, '').replace(/[-_]/g, ' ')
+  return name.charAt(0).toUpperCase() + name.slice(1)
+}
+
 export function practiceFocus(drills) {
   const counts = new Map()
   drills.forEach((drill) =>

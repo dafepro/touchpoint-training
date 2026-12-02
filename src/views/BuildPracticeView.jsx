@@ -5,15 +5,10 @@ import { Button, EmptyState, countLabel } from '../components/ui.jsx'
 import Dialog from '../components/Dialog.jsx'
 import Icon from '../components/Icon.jsx'
 import { hasDemonstration, orderDrillsByVideo } from '../domain/drill-library.js'
-import { isDrillSelected, drillSelectionKey, toggleDrillSelection, drillSetup, drillMatchesSearch } from '../domain/drill-selection.js'
+import { isDrillSelected, drillSelectionKey, toggleDrillSelection, drillSetup, drillMatchesSearch, skillLabel } from '../domain/drill-selection.js'
 
-const label = tag => tag.replace(/^futbol:/, '').replaceAll('-', ' ')
 const quickSkills = ['futbol:agility', 'futbol:passing', 'futbol:ball-control']
-const skillLabel = tag => {
-  const name = label(tag)
-  return name.charAt(0).toUpperCase() + name.slice(1)
-}
-const sortedSkills = Object.keys(SKILL_REGISTRY).sort((a, b) => label(a).localeCompare(label(b)))
+const sortedSkills = Object.keys(SKILL_REGISTRY).sort((a, b) => skillLabel(a).localeCompare(skillLabel(b)))
 const initialBrowse = { limit: 12, search: '', focus: '', setting: '', strategy: 'balanced', videoOnly: false, videoOrder: 'first' }
 const emptyDraft = { title: '', drills: [] }
 

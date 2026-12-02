@@ -1,13 +1,10 @@
 import { canonicalSkillTags, normalizeTrainingTags } from './metadata.js'
+import { durationLabel, skillLabel as preparationLabel } from './drill-selection.js'
+import { coachTotalMinutes, prescribedCooldown, prescribedWarmup } from './practice-timing.js'
 
-export const preparationLabel = (value) => {
-  const text = value.replace(/^futbol:/, '').replace(/[-_]/g, ' ')
-  return text.charAt(0).toUpperCase() + text.slice(1)
-}
+export { preparationLabel }
 
-// Summarize the supplied prescription only. Repetitions and self-paced work
-// have no known duration; missing setup metadata must never imply no needs.
-export function practicePreparation(practice) {
+export function practiceDuration(practice) {
   const drills = practice.drills
   const reviewOnly = drills.every((drill) => drill.mode === 'watch')
   const rows = drills.flatMap((drill) =>
@@ -16,6 +13,24 @@ export function practicePreparation(practice) {
   const workSeconds = rows.reduce((total, drill) => total + (drill.mode === 'time' ? drill.durationSec : 0), 0)
   const restSeconds = rows.slice(0, -1).reduce((total, drill) => total + (drill.restSec || 0), 0)
   const openEnded = drills.some((drill) => drill.mode !== 'time')
+  const warmup = prescribedWarmup(practice)
+  const cooldown = prescribedCooldown(practice)
+  const coachMinutes = coachTotalMinutes(practice.note)
+  const knownSeconds = workSeconds + restSeconds + (warmup?.durationSec || 0) + (cooldown?.durationSec || 0)
+  const hasUntimedWork = openEnded || warmup?.durationSec === null || cooldown?.durationSec === null
+  let timeLabel = 'Self-paced'
+  if (reviewOnly) timeLabel = 'At your pace'
+  else if (coachMinutes) timeLabel = `Allow ${coachMinutes} min`
+  else if (!hasUntimedWork && knownSeconds > 0) {
+    const roundedSeconds = knownSeconds < 60 ? Math.ceil(knownSeconds) : 60 * Math.ceil(knownSeconds / 60)
+    timeLabel = `About ${durationLabel(roundedSeconds)} + setup`
+  } else if (knownSeconds >= 1) timeLabel = `At least ${durationLabel(Math.floor(knownSeconds))}`
+  return { reviewOnly, workSeconds, restSeconds, openEnded, warmup, timeLabel }
+}
+
+// Missing setup metadata must never imply no needs.
+export function practicePreparation(practice) {
+  const drills = practice.drills
   const requirements = drills.filter((drill) => drill.mode !== 'watch').map((drill) => drill.metadata?.requirements)
   const missing = (key) => requirements.some((item) => item?.[key] === undefined)
   const equipment = normalizeTrainingTags(
@@ -48,10 +63,7 @@ export function practicePreparation(practice) {
         }
   const focus = [...new Set(drills.flatMap((drill) => canonicalSkillTags(drill.metadata)))].map(preparationLabel)
   return {
-    reviewOnly,
-    workSeconds,
-    restSeconds,
-    openEnded,
+    ...practiceDuration(practice),
     equipment,
     space,
     participants,
