@@ -1,4 +1,5 @@
 import { sessionOrigins } from './session.js'
+import { drillSelectionKey } from './drill-selection.js'
 import { canonicalSkillTags } from './metadata.js'
 
 // Calendar dates are local dates, matching the day the player sees on this device.
@@ -16,6 +17,26 @@ export function sessionTimestamp(session) {
 
 export function newestSessions(sessions = []) {
   return [...sessions].sort((a, b) => Number(b.status === 'active') - Number(a.status === 'active') || (sessionTimestamp(b) || 0) - (sessionTimestamp(a) || 0))
+}
+
+// Occurrence IDs can change when the same exercise is added to a new practice.
+// Match its content, measurement, set and side before comparing actual work.
+export function lastPracticeActual(history, drill, row, activeSession) {
+  if (!drill || !row || !activeSession || drill.mode === 'watch' || !history.length) return null
+  const key = drillSelectionKey(drill)
+  for (const session of newestSessions(history)) {
+    if (session.id === activeSession.id || session.status === 'active' || sessionTimestamp(session) > activeSession.startedAt) continue
+    const matches = session.assignment.drills.filter(item => item.mode === drill.mode && drillSelectionKey(item) === key)
+    if (!matches.length) continue
+    const prior = matches.find(item => item.id === drill.id) || (matches.length === 1 && matches[0])
+    if (!prior) return null
+    const recorded = session.rows.filter(item => item.drillId === prior.id && ['stopped', 'done'].includes(item.status))
+    if (!recorded.length) continue
+    const sameSet = recorded.find(item => item.setNumber === row.setNumber && item.side === row.side)
+    const actual = drill.mode === 'practice' ? sameSet?.practiceSeconds : sameSet?.actual
+    return Number.isFinite(actual) && actual >= 0 ? actual : null
+  }
+  return null
 }
 
 export function sessionOriginLabel(session) {

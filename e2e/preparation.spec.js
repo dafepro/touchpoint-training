@@ -135,3 +135,18 @@ test('undo from the cooldown offer returns to the final set before saving', asyn
   await page.getByRole('button', { name: 'Log 3 reps', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Start cooldown' })).toBeVisible()
 })
+
+test('a repeated drill shows recorded reps separately from the new counter', async ({ page, context }) => {
+  await recordLastSet(page, context, 'Follow the line.')
+  await page.getByRole('button', { name: 'Back to practice', exact: true }).click()
+  await page.getByRole('button', { name: 'Start practice', exact: true }).click()
+  const dock = page.getByRole('region', { name: 'Practice controls' })
+  await expect(dock).toContainText('Last practice · 3 reps')
+  await expect(dock.getByRole('spinbutton', { name: 'Repetitions completed' })).toHaveValue('0')
+  await page.getByRole('button', { name: 'Drill guide' }).click()
+  await page.getByRole('button', { name: 'Close dialog' }).click()
+  await dock.getByRole('button', { name: 'Add one repetition' }).click()
+  await expect(dock.getByRole('spinbutton', { name: 'Repetitions completed' })).toHaveValue('1')
+  await expect(dock).toContainText('Last practice · 3 reps')
+  await noHorizontalOverflow(page)
+})

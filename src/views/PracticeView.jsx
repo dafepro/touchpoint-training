@@ -24,6 +24,7 @@ import {
 } from '../components/ui.jsx'
 
 export default function PracticeView({
+  previousActual,
   cooldown,
   onStartCooldown,
   onPauseCooldown,
@@ -247,7 +248,11 @@ export default function PracticeView({
             >
               <span className="qt-demo-thumb" aria-hidden="true">
                 {isYouTubeMedia(drill.media) ? (
-                  <img src={demonstrationThumbnail(drill.media)} alt="" />
+                  <>
+                    <Icon name="ball" size={22} />
+                    <img key={demonstrationThumbnail(drill.media)} src={demonstrationThumbnail(drill.media)} alt=""
+                      onError={event => { event.currentTarget.hidden = true }} />
+                  </>
                 ) : (
                   <video
                     src={`${drill.media.path}#t=0.1`}
@@ -399,6 +404,7 @@ export default function PracticeView({
         )}
       </article>
       <PracticeActionDock
+        previousActual={previousActual}
         fieldMode={fieldMode}
         onStandardDisplay={() => setFieldMode(false)}
         drill={drill}

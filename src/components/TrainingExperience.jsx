@@ -1,3 +1,4 @@
+import { lastPracticeActual } from '../domain/player-history.js'
 import AssignmentsView from '../assignments/AssignmentsView.jsx'
 import PracticeReview from './PracticeReview.jsx'
 import PracticeShare from './PracticeShare.jsx'
@@ -621,6 +622,9 @@ function TrainingExperienceView({
     0,
     drillRows.findIndex((row) => row.id === visualActive?.currentRowId)
   )
+  const previousActual = useMemo(() => route === 'practice'
+    ? lastPracticeActual(progress.sessions, drill, visualView?.currentRow, visualActive)
+    : null, [route, progress.sessions, drill, visualView?.currentRow, visualActive])
   const disabledActual =
     (view?.phase === 'review' || (view?.phase === 'working' && view?.currentRow?.mode === 'reps')) &&
     (actual === '' ||
@@ -1012,6 +1016,7 @@ function TrainingExperienceView({
             )}
             {route === 'practice' && (
               <PracticeView
+                previousActual={previousActual}
                 cooldown={visualView?.cooldown}
                 onStartCooldown={readOnly ? undefined : () => send('START_COOLDOWN')}
                 onPauseCooldown={readOnly ? undefined : () => send('PAUSE_COOLDOWN')}

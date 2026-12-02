@@ -272,3 +272,57 @@
 @media (max-height: 500px) and (orientation: landscape) {
   .qt-workout-controls[data-phase="cooldown"] .pb-warmup-progress { grid-column: 1 / -1; grid-row: 2; }
 }
+
+/* Uplift's field readout shares the existing soccer dock and its fixed controls. */
+.qt-workout-controls[data-athletic] .qt-control-top {
+  background: #212723;
+  color: #f6f7ee;
+}
+.qt-workout-controls[data-athletic] .qt-readout-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-bottom: 5px;
+}
+.qt-workout-controls[data-layout="playbook"][data-athletic] .qt-control-caption {
+  margin: 0;
+  color: #dde5d3;
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: .045em;
+  text-transform: uppercase;
+}
+.qt-workout-controls[data-athletic] .qt-last-practice {
+  font: 500 12px/1.4 var(--qt-body);
+  color: #c3cdbf;
+  font-variant-numeric: tabular-nums;
+}
+.qt-workout-controls[data-layout="playbook"][data-athletic] :is(.qt-control-measure strong, .qt-count-stepper input, .pb-field-phase) {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  letter-spacing: .01em;
+  color: #f5f8eb;
+}
+.qt-workout-controls[data-layout="playbook"][data-athletic]:not([data-field]) .qt-control-measure strong {
+  font-size: clamp(42px, 11vw, 52px);
+}
+.qt-workout-controls[data-layout="playbook"][data-athletic] .qt-count-stepper label > span {
+  color: #c3cdbf;
+}
+.qt-workout-controls[data-layout="playbook"][data-athletic] .qt-control-play,
+.qt-workout-controls[data-layout="playbook"][data-athletic][data-reps]:not([data-target-met]) .qt-add-rep {
+  background: #d0f878;
+  border-color: #d0f878;
+  color: #202820;
+}
+.qt-workout-controls[data-layout="playbook"][data-athletic] .qt-control-top :focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.pb-demo-compact .qt-demo-thumb { display: grid; place-items: center; }
+.pb-demo-compact .qt-demo-thumb > img { position: absolute; inset: 0; }
+.pb-demo-compact .qt-demo-thumb > img[hidden] { display: none; }
