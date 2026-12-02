@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { standardWorkouts, standardDrills, workoutSummary } from './standard-workouts.js'
+import { standardWorkouts, standardDrills, standardMovementCue, workoutSummary } from './standard-workouts.js'
 import { validateAssignment, createSession } from './index.js'
 import { canonicalSkillTags } from './metadata.js'
 
@@ -27,6 +27,24 @@ describe('public starter practice library', () => {
     for (const tag of ['agility', 'endurance', 'passing', 'shooting', 'dribbling', 'balance']) expect(tags.has(`futbol:${tag}`)).toBe(true)
     drills[0].title = 'Changed draft'
     expect(standardDrills()[0].title).not.toBe('Changed draft')
+  })
+  it('supplies an authored on-field cue for every standard drill, including warm-up variants', () => {
+    for (const { assignment } of standardWorkouts) {
+      for (const drill of assignment.drills) {
+        expect(standardMovementCue(drill), drill.title).toMatch(/^(?!setup:)\S/i)
+      }
+    }
+    const byId = new Map(standardDrills().map(drill => [drill.id, drill]))
+    expect(standardMovementCue(byId.get('std-skill-mastery-easy'))).toMatch(/walk with the ball.*before each edge/i)
+    expect(standardMovementCue(byId.get('std-skill-mastery-mix'))).toMatch(/four inside touches.*one gentle sole roll.*short dribble/i)
+    expect(standardMovementCue(byId.get('std-move-balance-clock'))).toMatch(/leg shown.*forward, sideways, then back/i)
+    expect(standardMovementCue(byId.get('std-move-balance-hold'))).toMatch(/leg shown.*hold briefly/i)
+  })
+  it('recognizes a copied occurrence without overriding edited or unrelated instructions', () => {
+    const drill = standardDrills()[0]
+    expect(standardMovementCue({ ...drill, id: 'new-occurrence', sets: 4 })).toBe(standardMovementCue(drill))
+    expect(standardMovementCue({ ...drill, instructions: 'Stop at the first cone.' })).toBeUndefined()
+    expect(standardMovementCue({ ...drill, media: { id: 'another-drill' } })).toBeUndefined()
   })
   it('does not let repeated preparation blocks flood the independent picker', () => {
     const drills = standardDrills()
