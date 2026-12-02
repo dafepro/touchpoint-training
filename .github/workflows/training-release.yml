@@ -18,7 +18,7 @@ jobs:
       (github.event_name == 'push' ||
       (github.event_name == 'workflow_dispatch' && github.actor_id == '313492551'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 35
     permissions:
       contents: write
     env:
@@ -34,10 +34,8 @@ jobs:
           node-version: 22.22.0
           cache: npm
           cache-dependency-path: package-lock.json
-      - name: Install isolated build and test dependencies
-        run: |
-          sudo apt-get update && sudo apt-get install -y ffmpeg
-          npm ci
+      - uses: ./.github/actions/setup-ffprobe
+      - run: npm ci
       - name: Verify training logic, access boundaries and release tooling
         run: npm run test:all
       - name: Verify sample build cannot enter a production release
@@ -55,6 +53,5 @@ jobs:
       - name: Publish retained release for central deployment
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          DEPLOY_REQUEST_TOKEN: ${{ secrets.DEPLOY_REQUEST_TOKEN }}
           QUICKTRACK_TRAINING_PUBLISH_ENABLED: ${{ vars.QUICKTRACK_TRAINING_PUBLISH_ENABLED }}
         run: python3 scripts/publish-release.py "$RUNNER_TEMP/training-release"

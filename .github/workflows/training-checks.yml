@@ -12,7 +12,7 @@ jobs:
   verify:
     name: Verify isolated training app
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -22,8 +22,7 @@ jobs:
           node-version: 22.22.0
           cache: npm
           cache-dependency-path: package-lock.json
-      - name: Install synthetic media test dependency
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - uses: ./.github/actions/setup-ffprobe
       - run: npm ci
       - run: npm run test:all
       - name: Verify sample build boundary
@@ -44,19 +43,21 @@ jobs:
         include:
           - platform: linux-chromium
             os: ubuntu-24.04
+            workers: 2
             engines: chromium
             offlineProject: chromium
             projects: --project=mobile-chromium --project=desktop-chromium --project=reduced-motion --project=compact-mobile --project=short-landscape
           # Native WebKit provides Safari-platform media and animation timing.
           # Linux's software WebKit skips complete short composited transitions.
           - platform: macos-webkit
-            # macOS 14 silently falls back to frozen WebKit r2251.
-            os: macos-26
+            # WebKit r2359 ships on Intel macOS 26 as well as ARM64.
+            os: macos-26-intel
+            workers: 1
             engines: webkit
             offlineProject: webkit
             projects: --project=mobile-webkit
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -70,7 +71,7 @@ jobs:
       - name: Install isolated browser engines
         run: npx playwright install --with-deps ${{ matrix.engines }}
       - name: Exercise synthetic practice flows
-        run: npm run test:e2e -- ${{ matrix.projects }}
+        run: npm run test:e2e -- --workers=${{ matrix.workers }} ${{ matrix.projects }}
       - name: Reopen the production app without connectivity
         run: npm run test:offline -- --project=${{ matrix.offlineProject }}
       - name: Retain screenshots and failure traces for review
