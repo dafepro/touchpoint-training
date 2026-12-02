@@ -148,22 +148,14 @@ async function reachTimerBoundary(page) {
   await expect(page.getByRole('timer', { name: 'Work time remaining', exact: true })).toHaveText('1440:00')
   await page.getByRole('button', { name: 'Start set', exact: true }).click({ trial: true })
   await expectDockReachable(page)
-  const rail = await page.locator('.pb-drill-index').evaluate((element) => {
-    const current = element.querySelector('[aria-current="step"]')
-    const rail = element.getBoundingClientRect(),
-      item = current.getBoundingClientRect()
-    return {
-      total: element.children.length,
-      scrollable: element.scrollWidth > element.clientWidth,
-      scrollLeft: element.scrollLeft,
-      visibleCurrent: item.left >= rail.left - 1 && item.right <= rail.right + 1,
-      current: current.textContent
-    }
-  })
-  expect(rail.total).toBe(12)
-  expect(rail.current).toBe('12')
-  expect(rail.visibleCurrent, 'The current drill stays visible in the internal rail').toBe(true)
-  if (rail.scrollable) expect(rail.scrollLeft).toBeGreaterThan(0)
+  await page.getByRole('button', { name: 'Drills 12 of 12' }).click()
+  const picker = page.getByRole('dialog', { name: 'Drills in this practice' })
+  await expect(picker.getByRole('listitem')).toHaveCount(12)
+  const current = picker.locator('[aria-current="step"]')
+  await expect(current).toContainText('Synthetic 24-hour timer boundary')
+  await expect(current).toBeInViewport({ ratio: 0.95 })
+  await picker.getByRole('button', { name: 'Close dialog' }).click()
+  await expect(picker).toHaveCount(0)
   const collision = await page.getByRole('region', { name: 'Practice controls' }).evaluate((element) => {
     const timer = element.querySelector('[role="timer"]').getBoundingClientRect()
     const start = element.querySelector('.qt-control-play').getBoundingClientRect()

@@ -11,7 +11,7 @@ describe('work-dock state actions', () => {
     [{ currentSetIndex: 0 }, 'Finish set'],
     [{ currentSetIndex: 1 }, 'Next drill'],
     [{ currentSetIndex: 1, drillIndex: 1 }, 'Finish practice'],
-    [{ phase: 'rest' }, 'Skip rest'],
+    [{ phase: 'rest' }, 'End rest'],
     [{ phase: 'review', actualValue: 10, onActualChange: action }, 'Confirm time'],
     [{ phase: 'complete' }, 'Finish practice'],
   ])('names the next action for the current phase and position: %j', (fields, label) => {

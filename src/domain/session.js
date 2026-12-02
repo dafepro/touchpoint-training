@@ -132,6 +132,7 @@ export function reduceSession(original, command) {
       'DONE',
       'STOP',
       'SELECT_DRILL',
+      'START_AFTER_REST',
       'PAUSE_PRACTICE',
       'RESUME_PRACTICE',
       'ACKNOWLEDGE',
@@ -174,8 +175,13 @@ export function reduceSession(original, command) {
       }
       break
     }
+    case 'START_AFTER_REST':
     case 'START':
-      if (session.phase !== 'ready' || !row || row.mode === 'watch') return original
+      if (!row || row.mode === 'watch') return original
+      if (command.type === 'START_AFTER_REST') {
+        if (session.phase !== 'rest') return original
+        session.timer = null
+      } else if (session.phase !== 'ready') return original
       session.phase = 'working'
       session.lastActionAt = now
       session.lastCompletion = null
@@ -406,11 +412,13 @@ export function getSessionView(session, now) {
         : ['START', row?.mode === 'practice' ? 'Start drill' : 'Start set'],
     working: ['DONE', row?.mode === 'practice' ? 'Drill done' : 'Set done'],
     review: ['CONFIRM_REVIEW', 'Confirm elapsed set'],
-    rest: ['SKIP_REST', 'Skip rest'],
+    rest: row?.mode === 'watch'
+      ? ['SKIP_REST', 'End rest']
+      : ['START_AFTER_REST', `${row?.status === 'stopped' ? 'Resume' : 'Start'} ${row?.mode === 'practice' ? 'drill' : 'set ' + row?.setNumber}`],
     complete: ['FINISH', 'Finish session']
   }
   const [type, label] = types[session.phase]
-  const nextRow = row && nextUnfinished(session, row)
+  const nextRow = session.phase === 'rest' ? row : row && nextUnfinished(session, row)
   return {
     drill,
     nextDrill: nextRow && drillFor(session, nextRow),

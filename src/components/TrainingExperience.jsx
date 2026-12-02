@@ -606,9 +606,6 @@ function TrainingExperienceView({
       Number(actual) < 0 ||
       Number(actual) > (view?.phase === 'review' ? 86400 : 10000) ||
       (view?.currentRow?.mode === 'reps' && !Number.isInteger(Number(actual))))
-  const completedDrillIds = visualActive?.assignment.drills
-    .filter((item) => !visualActive.rows.some((row) => row.drillId === item.id && row.status !== 'done'))
-    .map((item) => item.id)
   const selectDrill = (drillId) => {
     if (readOnly || recording.current || finishingSession || (disabledActual && view?.currentRow?.mode === 'reps'))
       return
@@ -1007,7 +1004,7 @@ function TrainingExperienceView({
                     : 0
                 }
                 drillCount={visualActive?.assignment.drills.length}
-                completedDrillIds={completedDrillIds}
+                sessionRows={visualActive?.rows}
                 nextDrill={visualView?.nextDrill}
                 finalRow={visualView ? visualView.progress.total - visualView.progress.done === 1 : undefined}
                 onSelectDrill={

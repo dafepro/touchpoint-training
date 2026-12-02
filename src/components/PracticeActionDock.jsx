@@ -109,7 +109,7 @@ export default function PracticeActionDock({
   const normalForwardLabel = complete
     ? 'Finish practice'
     : rest
-      ? 'Skip rest'
+      ? primaryLabel || 'End rest'
       : review
         ? 'Confirm time'
         : watch
@@ -168,7 +168,7 @@ export default function PracticeActionDock({
     ? 'Ready to save'
     : free || watch
       ? `Drill ${drillIndex + 1} / ${drillCount}`
-      : `${rest ? 'NEXT' : working ? 'WORK' : paused ? 'PAUSED' : 'READY'} · SET ${row?.setNumber || currentSetIndex + 1} / ${drill?.sets || 1}`
+      : `${working ? 'WORK' : paused ? 'PAUSED' : 'READY'} · SET ${row?.setNumber || currentSetIndex + 1} / ${drill?.sets || 1}`
   const changeCount = (delta) =>
     onActualChange?.(String(Math.min(review ? 86400 : 10000, Math.max(0, Number(actualValue || 0) + delta))))
   const panel = (
@@ -301,7 +301,12 @@ export default function PracticeActionDock({
           <span>Quit</span>
         </button>
         <div className="qt-control-context">
-          <strong key={`${phase}-${currentSetIndex}`}>{context}</strong>
+          {rest ? (
+            <>
+              <small>Up next{!free && !watch && ` · Set ${row?.setNumber || 1} of ${drill?.sets || 1}`}</small>
+              <strong className="pb-rest-drill">{drill?.title}</strong>
+            </>
+          ) : <strong key={`${phase}-${currentSetIndex}`}>{context}</strong>}
           {row?.side && <small>{row.side === 'left' ? 'Left foot' : 'Right foot'}</small>}
         </div>
         <button

@@ -104,6 +104,21 @@ describe('validated content and immutable assignment snapshots', () => {
   })
 })
 describe('one session controller', () => {
+  it('starts the other foot of the same set directly from rest without recording any work on that foot', () => {
+    let session = command(start(one('reps', { sets: 1, side: 'each', restSec: 20 })), 'START', 0)
+    session = command(session, 'DONE', 1000, { actual: 3 })
+    expect(getSessionView(session, 1000)).toMatchObject({
+      phase: 'rest', currentRow: { side: 'right', setNumber: 1 },
+      primaryAction: { label: 'Start set 1' }
+    })
+    session = command(session, 'START_AFTER_REST', 1100)
+    expect(session.timer).toBeNull()
+    expect(session.phase).toBe('working')
+    expect(session.rows[0].actual).toBe(3)
+    expect(session.rows[1].actual).toBeNull()
+    expect(validateSession(session)).toEqual(session)
+  })
+
   it('checkpoints a timed set when switching drills and keeps the recorded rest', () => {
     const a = assignment()
     const timed = { ...a.drills.find((drill) => drill.mode === 'time'), sets: 1 }
@@ -122,9 +137,13 @@ describe('one session controller', () => {
     const rest = s.timer
     s = command(s, 'SELECT_DRILL', 4500, { drillId: timed.id })
     expect(s.timer).toEqual(rest)
-    expect(getSessionView(s, 4500)).toMatchObject({ drill: { id: timed.id }, phase: 'rest' })
-    s = command(s, 'SKIP_REST', 5000)
-    s = command(s, 'START', 6000)
+    expect(getSessionView(s, 4500)).toMatchObject({
+      nextDrill: { id: timed.id }, phase: 'rest',
+      primaryAction: { type: 'START_AFTER_REST', label: 'Resume set 1' }
+    })
+    expect(command(s, 'START_AFTER_REST', 5100, { rowId: rest.ownerRowId })).toBe(s)
+    s = command(s, 'START_AFTER_REST', 6000)
+    expect(command(s, 'START_AFTER_REST', 6001)).toBe(s)
     expect(s.timer.elapsedBefore).toBe(2)
     expect(validateSession(s)).toEqual(s)
   })

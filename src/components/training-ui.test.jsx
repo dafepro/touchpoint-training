@@ -62,7 +62,7 @@ describe('practice bottom action tray', () => {
     )
     expect(html).toContain('Resume rest')
     expect(html).toContain('0:45')
-    expect(html).toContain('aria-label="Skip rest"')
+    expect(html).toContain('aria-label="End rest"')
     expect(html).toContain('−15s')
   })
 })

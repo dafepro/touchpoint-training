@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import Icon from '../components/Icon.jsx'
 import DrillDemonstration from '../components/DrillDemonstration.jsx'
+import PracticeDrillPicker from '../components/PracticeDrillPicker.jsx'
 import PracticeActionDock from '../components/PracticeActionDock.jsx'
 import CoachingBrief from '../components/CoachingBrief.jsx'
 import Dialog from '../components/Dialog.jsx'
@@ -23,7 +24,7 @@ export default function PracticeView({
   drill,
   drillIndex = 0,
   drillCount,
-  completedDrillIds = [],
+  sessionRows = [],
   nextDrill,
   finalRow,
   onSelectDrill,
@@ -67,17 +68,10 @@ export default function PracticeView({
   const freeDrill = drill?.mode === 'practice'
   const demoKey = `${assignment?.id}:${assignment?.revision}:${drill?.id}`
   const demoVideo = useRef(null)
-  const sequenceRail = useRef(null)
   const count = drillCount || assignment?.drills?.length || 1
   const [demoFor, setDemoFor] = useState(null)
   const [setsOpen, setSetsOpen] = useState(false)
   const showDemo = demoFor === demoKey
-  useEffect(() => {
-    const rail = sequenceRail.current
-    const current = rail?.children[drillIndex]
-    if (rail && current && count > 6)
-      rail.scrollLeft = Math.max(0, current.offsetLeft - rail.offsetLeft - (rail.clientWidth - current.clientWidth) / 2)
-  }, [drillIndex, count])
   useEffect(() => {
     setDemoFor(null)
     setSetsOpen(false)
@@ -185,50 +179,24 @@ export default function PracticeView({
           <Icon name="back" />
           <span title={assignment?.title || 'Practice'}>{assignment?.title || 'Practice'}</span>
         </button>
+        {assignment?.drills.length > 1 && (
+          <PracticeDrillPicker
+            drills={assignment.drills}
+            drillIndex={drillIndex}
+            rows={sessionRows}
+            onOpen={() => { if (working) pauseForHelp() }}
+            onSelect={onSelectDrill}
+            onReview={onReviewDrill && ((item, index) => {
+              pauseForHelp()
+              onReviewDrill(item, index)
+            })}
+          />
+        )}
       </header>
       <article className="qt-drill-card">
-        <ol
-          ref={sequenceRail}
-          className="pb-drill-index"
-          data-long={count > 6 || undefined}
-          aria-label={`Drills in this practice. Current drill ${drillIndex + 1} of ${count}.`}
-        >
-          {Array.from({ length: count }, (_, index) => {
-            const item = assignment?.drills[index]
-            const current = index === drillIndex
-            const done = completedDrillIds.includes(item?.id)
-            const label = `Drill ${index + 1}${item ? `: ${item.title}` : ''}`
-            return (
-              <li
-                key={item?.id || index}
-                data-current={current && !done}
-                data-done={done}
-                aria-current={current ? 'step' : undefined}
-              >
-                <button
-                  type="button"
-                  aria-label={done ? `${label} (completed, review)` : label}
-                  title={item?.title}
-                  aria-disabled={(current && !done) || undefined}
-                  disabled={done ? !onReviewDrill : !onSelectDrill}
-                  onClick={() => {
-                    if (done) {
-                      pauseForHelp()
-                      onReviewDrill?.(item, index)
-                    } else if (!current) onSelectDrill?.(item.id)
-                  }}
-                >
-                  <span>{String(index + 1).padStart(2, '0')}</span>
-                  {done && <Icon name="check" size={12} />}
-                </button>
-              </li>
-            )
-          })}
-        </ol>
         <div className="pb-drill-topline">
           <div className="qt-drill-heading">
             <p className="qt-eyebrow">
-              {rest ? 'Up next · ' : ''}
               {reviewOnly ? 'Video' : 'Drill'} {String(drillIndex + 1).padStart(2, '0')}
             </p>
             <h1>{drill.title}</h1>
@@ -267,7 +235,7 @@ export default function PracticeView({
           <strong>
             {freeDrill ? 'Self-paced' : drill.mode === 'watch' ? 'Video review' : prescriptionLabel(drill)}
           </strong>
-          {!freeDrill && drill.mode !== 'watch' && drill.restSec != null && <span>{drill.restSec}s rest</span>}
+          {!rest && !freeDrill && drill.mode !== 'watch' && drill.restSec != null && <span>{drill.restSec}s rest</span>}
           {sets[currentSetIndex]?.side && (
             <span className="qt-current-foot">
               {sets[currentSetIndex].side === 'left' ? 'Left foot' : 'Right foot'}
@@ -392,7 +360,7 @@ export default function PracticeView({
             </div>
           )}
         </section>
-        {nextDrill && nextDrill.id !== drill.id && (
+        {!rest && nextDrill && nextDrill.id !== drill.id && (
           <p className="pb-up-next">
             Up next: <strong>{nextDrill.title}</strong>
           </p>
