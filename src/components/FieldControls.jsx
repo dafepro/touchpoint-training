@@ -4,12 +4,13 @@ import Icon from './Icon.jsx'
 import Dialog from './Dialog.jsx'
 import { fieldCue } from '../domain/field-cues.js'
 
-export default function FieldControls({ large, onLarge, phase, paused, seconds, countdown, identity, active }) {
+export default function FieldControls({ large, onLarge, onOpen, spoken = false, phase, paused, seconds, countdown, identity, active }) {
   const [open, setOpen] = useState(false)
   const [sound, setSound] = useState(false)
   const [audioStatus, setAudioStatus] = useState('Sound off')
   const [awake, setAwake] = useState(false)
   const [wakeStatus, setWakeStatus] = useState('Screen awake off')
+  const keepAwake = awake || spoken
   const audio = useRef(null)
   const previous = useRef(null)
   const tones = useRef(new Set())
@@ -91,9 +92,9 @@ export default function FieldControls({ large, onLarge, phase, paused, seconds, 
   useEffect(() => {
     const current = { phase, paused, seconds: Math.ceil(seconds), countdown, identity, visible: visible() }
     const cue = fieldCue(previous.current, current)
-    if (sound && active && cue) play(cue)
+    if (sound && !spoken && active && cue) play(cue)
     previous.current = current
-  }, [sound, active, phase, paused, seconds, countdown, identity])
+  }, [sound, spoken, active, phase, paused, seconds, countdown, identity])
   useEffect(() => {
     let disposed = false,
       lock = null,
@@ -104,7 +105,7 @@ export default function FieldControls({ large, onLarge, phase, paused, seconds, 
       held?.release().catch(() => {})
     }
     const request = async () => {
-      if (disposed || pending || lock || !visible() || !awake || !active) return
+      if (disposed || pending || lock || !visible() || !keepAwake || !active) return
       if (!navigator.wakeLock?.request) {
         setWakeStatus('Screen awake unsupported')
         return
@@ -134,10 +135,10 @@ export default function FieldControls({ large, onLarge, phase, paused, seconds, 
       if (visible()) request()
       else {
         release()
-        if (!disposed && awake) setWakeStatus('Screen awake paused while hidden')
+        if (!disposed && keepAwake) setWakeStatus('Screen awake paused while hidden')
       }
     }
-    setWakeStatus(awake && active ? 'Requesting screen awake…' : 'Screen awake off')
+    setWakeStatus(keepAwake && active ? 'Requesting screen awake…' : 'Screen awake off')
     request()
     document.addEventListener('visibilitychange', visibility)
     return () => {
@@ -145,11 +146,11 @@ export default function FieldControls({ large, onLarge, phase, paused, seconds, 
       release()
       document.removeEventListener('visibilitychange', visibility)
     }
-  }, [awake, active])
+  }, [keepAwake, active])
   return (
     <>
       <button className="pb-field-trigger" type="button" aria-label="Field settings" title="Field settings"
-        aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+        aria-haspopup="dialog" aria-expanded={open} onClick={() => { onOpen?.(); setOpen(true) }}>
         <Icon name="settings" size={19} />
       </button>
       {open && (
@@ -164,15 +165,15 @@ export default function FieldControls({ large, onLarge, phase, paused, seconds, 
             >
               <Icon name="expand" /> Large display
             </button>
-            <button type="button" aria-label="Audible cues" title="Audible cues" aria-pressed={sound} onClick={toggleSound}>
+            <button type="button" aria-label="Audible cues" title="Audible cues" aria-pressed={sound && !spoken} disabled={spoken} onClick={toggleSound}>
               <Icon name={sound ? 'volume' : 'muted'} /> Audible cues
             </button>
             <button
               type="button"
               aria-label="Keep screen awake"
               title="Keep screen awake"
-              aria-pressed={awake}
-              disabled={!active}
+              aria-pressed={keepAwake}
+              disabled={!active || spoken}
               onClick={() => setAwake(!awake)}
             >
               <svg
@@ -201,7 +202,7 @@ export default function FieldControls({ large, onLarge, phase, paused, seconds, 
           >
             {audioStatus} · {wakeStatus}
           </p>
-          {sound && <p>Keep this page visible for sound.</p>}
+          {spoken ? <p>Hands-free sets use spoken cues and keep this page awake when your phone allows it.</p> : sound && <p>Keep this page visible for sound.</p>}
         </Dialog>
       )}
     </>

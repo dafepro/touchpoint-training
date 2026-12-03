@@ -3,6 +3,8 @@ import { loadCatalog, loadCatalogEdition } from './catalog.js'
 import { json, privateHeaders, safeId } from './http.js'
 import { mediaResponse } from './media.js'
 
+const voicePack = (path) => /^\/assets\/field-voice-[a-zA-Z0-9_-]{8,}\.wasm$/.test(path)
+
 const publicAsset = (path) =>
   [
     '/',
@@ -14,7 +16,7 @@ const publicAsset = (path) =>
     '/fonts/barlow-condensed-latin-600.woff2',
     '/fonts/OFL.txt',
     '/licenses/AGPL-3.0.txt'
-  ].includes(path) || /^\/assets\/[a-zA-Z0-9_-]+\.(js|css|woff2|svg|png)$/.test(path)
+  ].includes(path) || voicePack(path) || /^\/assets\/[a-zA-Z0-9_-]+\.(js|css|woff2|svg|png)$/.test(path)
 
 async function routeRequest(request, env, now) {
   const url = new URL(request.url)
@@ -66,6 +68,10 @@ async function routeRequest(request, env, now) {
       'Content-Security-Policy',
       "default-src 'self'; script-src 'self' https://www.youtube.com; style-src 'self'; font-src 'self'; img-src 'self' blob: https://i.ytimg.com; media-src 'self' blob:; connect-src 'self'; frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
     )
+    if (/^\/assets\/field-voice-worker-[a-zA-Z0-9_-]+\.js$/.test(path)) {
+      headers.set('Content-Security-Policy', "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'")
+    }
+    if (voicePack(path)) headers.set('Content-Type', 'application/wasm')
     headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
     return new Response(request.method === 'HEAD' ? null : asset.body, { status: asset.status, headers })
   } catch {

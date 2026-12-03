@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { resolve, extname } from 'node:path'
 import { catalog, assignedTitle } from '../e2e/fixtures.js'
+import { observePlayback } from '../e2e/voice-playback.js'
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url))
 const test = base.extend({
@@ -11,6 +12,7 @@ const test = base.extend({
     let available = true,
       current = catalog,
       rolledBack = false
+    const requestedPaths = []
     const server = createServer(async (request, response) => {
       // A real failed network connection also covers WebKit, whose setOffline
       // emulation rejects even service-worker responses (Playwright #42775).
@@ -19,6 +21,7 @@ const test = base.extend({
         return
       }
       const path = new URL(request.url, 'http://localhost').pathname
+      requestedPaths.push(path)
       if (rolledBack && path === '/sw.js') {
         response.writeHead(404)
         response.end()
@@ -55,7 +58,8 @@ const test = base.extend({
             '.css': 'text/css',
             '.json': 'application/json',
             '.woff2': 'font/woff2',
-            '.svg': 'image/svg+xml'
+            '.svg': 'image/svg+xml',
+            '.wasm': 'application/wasm'
           }[extname(file)] || 'text/plain'
         )
         response.setHeader('Cache-Control', 'no-store')
@@ -68,6 +72,8 @@ const test = base.extend({
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
     await use({
       url: `http://127.0.0.1:${server.address().port}`,
+      requestedPaths,
+      setCatalog: catalog => { current = catalog },
       disconnect: () => {
         available = false
       },
@@ -84,6 +90,40 @@ const test = base.extend({
     server.closeAllConnections()
     await new Promise((resolve) => server.close(resolve))
   }
+})
+
+test('the voice downloads on demand and speaks in a new page after the server disconnects', async ({
+  page, context, browserName, site
+}) => {
+  const sample = structuredClone(catalog)
+  Object.assign(sample.assignments[0].drills[0], { mode: 'time', durationSec: 60, restSec: 0 })
+  site.setCatalog(sample)
+  await observePlayback(page)
+  const button = name => page.getByRole('button', { name, exact: true })
+  const voice = button('Hands-free sets')
+  const voiceRequests = () => site.requestedPaths.filter(path => path.endsWith('.wasm'))
+  const audible = () => page.evaluate(() => window.fieldVoiceBuffers.some(clip => clip.rms > 0.002))
+  await page.goto(site.url)
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  await button('Start practice').click()
+  await expect(voice).toHaveAttribute('aria-pressed', 'false')
+  expect(voiceRequests()).toHaveLength(0)
+  await voice.click()
+  await expect(voice).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(audible).toBe(true)
+  expect(voiceRequests()).toHaveLength(1)
+  await button('Back to practice, keeping your progress').click()
+  await expect(button('Resume practice')).toBeVisible()
+
+  site.disconnect()
+  if (browserName === 'chromium') await context.setOffline(true)
+  await page.reload()
+  await button('Resume practice').click()
+  await expect(voice).toHaveAttribute('aria-pressed', 'false')
+  expect(await audible()).toBe(false)
+  await voice.click()
+  await expect(voice).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(audible).toBe(true)
 })
 
 test('production shell reloads offline with saved work and reconnects without replacing that work', async ({

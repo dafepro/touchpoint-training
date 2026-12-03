@@ -20,6 +20,7 @@ REQUIRED = {'worker/index.js', 'assets/index.html', 'assets/source.html',
 SHA = re.compile(r'[a-f0-9]{40}')
 MAX_ARCHIVE = 128 * 1024 * 1024
 MAX_EXPANDED = 512 * 1024 * 1024
+VOICE_PACK = re.compile(r'assets/assets/field-voice-[a-zA-Z0-9_-]{8,}\.wasm')
 MARKERS = (b'SYNTHETIC_TRAINING_DEMO_ONLY', b'LOCAL_PRIVATE_TRAINING_PREVIEW_ONLY', b'sourceMappingURL=')
 
 
@@ -48,7 +49,7 @@ def assert_runtime_configuration(path):
 
 
 def allowed_path(name):
-    return name in REQUIRED or name in {'assets/practice-additions.json', 'assets/featured-practice.json', 'assets/sw.js'} or bool(re.fullmatch(r'assets/assets/[a-zA-Z0-9_-]+\.(js|css|woff2|svg|png)', name))
+    return name in REQUIRED or VOICE_PACK.fullmatch(name) or name in {'assets/practice-additions.json', 'assets/featured-practice.json', 'assets/sw.js'} or bool(re.fullmatch(r'assets/assets/[a-zA-Z0-9_-]+\.(js|css|woff2|svg|png)', name))
 
 
 def audit_files(files, sha):
@@ -59,6 +60,8 @@ def audit_files(files, sha):
     if sum(map(len, files.values())) > MAX_EXPANDED:
         raise ValueError('Release exceeds expanded size limit')
     for name, data in files.items():
+        if VOICE_PACK.fullmatch(name) and (not data.startswith(b'\0asm\x01\0\0\0') or len(data) > 8 * 1024 * 1024):
+            raise ValueError('Invalid field voice WebAssembly pack')
         if any(marker in data for marker in MARKERS):
             raise ValueError('Release contains demo, private preview or source-map code')
     source_link = f'https://github.com/{REPOSITORY}/tree/{sha}"'.encode()

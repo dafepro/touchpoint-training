@@ -8,6 +8,8 @@ test('release notice binds both source links to the exact immutable revision', (
   assert.ok(notice.includes(`/tree/${sha}`))
   assert.ok(notice.includes(`/archive/${sha}.tar.gz`))
   assert.ok(notice.includes('/licenses/AGPL-3.0.txt'))
+  assert.ok(notice.includes('CMU Flite'))
+  assert.ok(Buffer.byteLength(notice) <= 65536, 'coach publication verifier must be able to read the notice')
   let emitted
   sourceNoticePlugin(sha).generateBundle.call({ emitFile(asset) { emitted = asset } })
   assert.deepEqual(emitted, { type: 'asset', fileName: 'source.html', source: notice })

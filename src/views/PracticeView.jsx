@@ -1,6 +1,7 @@
 import { demonstrationThumbnail, isYouTubeMedia } from '../domain/demonstration.js'
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
+import useHandsFreeSets from '../controllers/useHandsFreeSets.js'
 import Icon from '../components/Icon.jsx'
 import DrillDemonstration from '../components/DrillDemonstration.jsx'
 import { prescribedCooldown } from '../domain/practice-timing.js'
@@ -24,6 +25,11 @@ import {
 } from '../components/ui.jsx'
 
 export default function PracticeView({
+  sessionId,
+  setHandsFreeSession,
+  onInterruptHandsFree,
+  handsFreeAvailable = false,
+  modalOpen = false,
   previousActual,
   cooldown,
   onStartCooldown,
@@ -91,7 +97,18 @@ export default function PracticeView({
     setSetsOpen(false)
     window.scrollTo({ top: 0, behavior: 'instant' })
   }, [demoKey])
+  const rest = phase === 'rest'
+  const working = phase === 'working'
+  const review = phase === 'review'
+  const paused = (working && freeDrill && practicePaused) ||
+    (phase === 'ready' && sets[currentSetIndex]?.status === 'stopped')
+  const handsFree = useHandsFreeSets({
+    sessionId, setHandsFreeSession, interrupt: onInterruptHandsFree, phase,
+    available: handsFreeAvailable && !!setHandsFreeSession, blocked: modalOpen || showDemo || showGuide,
+    paused: rest ? restPaused : paused, seconds: remainingSeconds, row: sets[currentSetIndex], drill
+  })
   const pauseForHelp = () => {
+    handsFree.cancel()
     if (phase === 'cooldown' && cooldown?.startedAt != null) onPauseCooldown?.()
     else if (phase === 'warmup' && warmup?.startedAt != null) onPauseWarmup?.()
     else if (phase === 'working' && drill?.mode === 'time') onStop?.()
@@ -186,11 +203,6 @@ export default function PracticeView({
         onBack={leaveDrill}
       />
     )
-  const rest = phase === 'rest'
-  const working = phase === 'working'
-  const review = phase === 'review'
-  const paused =
-    (working && freeDrill && practicePaused) || (phase === 'ready' && sets[currentSetIndex]?.status === 'stopped')
   return (
     <div
       className={`qt-view qt-practice qt-practice--${rest ? 'rest' : phase}${reviewOnly ? ' qt-practice--video-review' : ''}`}
@@ -210,7 +222,7 @@ export default function PracticeView({
             drills={assignment.drills}
             drillIndex={drillIndex}
             rows={sessionRows}
-            onOpen={() => { if (working) pauseForHelp() }}
+            onOpen={() => { if (working || handsFree.status === 'on') pauseForHelp() }}
             onSelect={onSelectDrill}
             onReview={onReviewDrill && ((item, index) => {
               pauseForHelp()
@@ -222,6 +234,8 @@ export default function PracticeView({
           <FieldControls
             large={fieldMode}
             onLarge={setFieldMode}
+            onOpen={handsFree.status === 'on' ? pauseForHelp : undefined}
+            spoken={handsFree.status === 'on'}
             phase={phase}
             paused={rest ? restPaused : paused}
             seconds={remainingSeconds}
@@ -404,6 +418,7 @@ export default function PracticeView({
       </article>
       <PracticeActionDock
         previousActual={previousActual}
+        handsFree={handsFreeAvailable && setHandsFreeSession && drill.mode === 'time' ? handsFree : null}
         fieldMode={fieldMode}
         onStandardDisplay={() => setFieldMode(false)}
         drill={drill}

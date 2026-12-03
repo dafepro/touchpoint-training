@@ -19,6 +19,11 @@ export default function useTrainingController({ databaseName, suspended = false 
   const queue = useRef(Promise.resolve())
   const canWrite = useRef(false)
   const saveFailure = useRef(null)
+  // Voice readiness and user activation belong to this mounted runner only.
+  const handsFree = useRef(null)
+  const setHandsFreeSession = useCallback((sessionId, drillId) => {
+    handsFree.current = sessionId ? { sessionId, drillId, since: clock.now() } : null
+  }, [clock])
   const [ready, setReady] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
@@ -110,6 +115,12 @@ export default function useTrainingController({ databaseName, suspended = false 
       if (owner && 'rowId' in owner) input.rowId = owner.rowId
       return change((state) => {
         if (!state.activeSession) return state
+        const guide = handsFree.current
+        if (type === 'TICK' && guide?.sessionId === state.activeSession.id && input.now >= guide.since &&
+          !saveFailure.current && document.visibilityState === 'visible' && !document.querySelector('dialog[open]')) {
+          const row = state.activeSession.rows.find(item => item.id === state.activeSession.currentRowId)
+          if (guide.drillId === row?.drillId) input.handsFreeSince = guide.since
+        }
         const session = reduceSession(state.activeSession, input)
         if (session === state.activeSession) return state
         if (session.status === 'active') return { ...state, activeSession: session }
@@ -331,6 +342,7 @@ export default function useTrainingController({ databaseName, suspended = false 
     saveFailed: !!saveFailure.current,
     readOnly,
     command,
+    setHandsFreeSession,
     start,
     resume,
     retrySave,

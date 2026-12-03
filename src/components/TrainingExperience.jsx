@@ -1040,6 +1040,11 @@ function TrainingExperienceView({
             )}
             {route === 'practice' && (
               <PracticeView
+                sessionId={active?.id}
+                setHandsFreeSession={controller.setHandsFreeSession}
+                onInterruptHandsFree={active && (() => controller.command('INTERRUPT_HANDS_FREE', {}, { sessionId: active.id }))}
+                handsFreeAvailable={!!active && !readOnly && !saveFailed && !finishingSession}
+                modalOpen={!!dialog}
                 previousActual={previousActual}
                 cooldown={visualView?.cooldown}
                 onStartCooldown={readOnly ? undefined : () => send('START_COOLDOWN')}
