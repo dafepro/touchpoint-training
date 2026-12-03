@@ -435,6 +435,19 @@ describe('private catalog and media boundary', () => {
     expect((await handleRequest(request('/api/garmin/config', { cookie }), env, NOW)).status).toBe(404)
   })
 
+  it('serves the voice model and scopes WASM compilation to its own worker', async () => {
+    const env = { ASSETS: { fetch: async () => new Response('asset') } }
+    const read = path => handleRequest(request(path), env, NOW)
+    const pack = await read('/assets/field-voice-Abc12345.wasm')
+    expect(pack.status).toBe(200)
+    expect(pack.headers.get('Content-Type')).toBe('application/wasm')
+    const worker = await read('/assets/field-voice-worker-Abc12345.js')
+    expect(worker.headers.get('Content-Security-Policy')).toContain("'wasm-unsafe-eval'")
+    expect((await read('/')).headers.get('Content-Security-Policy')).not.toContain('unsafe-eval')
+    expect((await read('/assets/another-Abc12345.wasm')).status).toBe(404)
+    expect((await read('/assets/field-voice-Abc12345.wasm?q=1')).status).toBe(404)
+  })
+
   it('fetches exact HTML objects without redirects and prevents public asset transformations', async () => {
     const calls = []
     const env = {

@@ -127,12 +127,65 @@ function record(session, row, actual, now) {
     session.timer = {
       kind: 'rest',
       ownerRowId: row.id,
+      observedAt: now,
       deadline: now + restSec * 1000,
       remainingSec: restSec,
       paused: false
     }
   }
 }
+function startTimedRow(session, row, now) {
+  const elapsedBefore = row.actual || 0
+  session.phase = 'working'
+  session.lastActionAt = now
+  session.lastCompletion = null
+  session.timer = {
+    kind: 'work', ownerRowId: row.id, startedAt: now, elapsedBefore, target: row.target,
+    deadline: now + Math.max(0, row.target - elapsedBefore) * 1000, observed: true, observedAt: now
+  }
+  if (elapsedBefore >= row.target) {
+    session.phase = 'review'
+    session.timer.observed = false
+    session.timer.reviewElapsed = elapsedBefore
+  }
+}
+
+// Only a live, player-armed foreground tick may advance this drill. Reopening
+// the app, wall-clock changes and gaps between ticks never authorize more work.
+function tickHandsFree(session, row, now, armedAt) {
+  const timer = session.timer
+  if (timer.kind === 'work') {
+    if (!timer.observed || timer.interruptedElapsed != null || now - timer.observedAt > OBSERVED_GAP_MS) {
+      timer.reviewElapsed = timer.interruptedElapsed ?? observedElapsed(timer, now)
+      timer.observed = false
+      session.phase = 'review'
+      return
+    }
+    if (now < timer.deadline) {
+      timer.observedAt = now
+      return
+    }
+    record(session, row, row.target, now)
+    if (session.phase !== 'ready') return
+  } else {
+    if (timer.paused) return
+    const observedAt = Math.max(armedAt, timer.observedAt ?? armedAt)
+    if (now - observedAt > OBSERVED_GAP_MS) {
+      timer.remainingSec = Math.max(0, Math.min(timer.remainingSec, (timer.deadline - observedAt) / 1000))
+      timer.paused = true
+      return
+    }
+    timer.observedAt = now
+    if (now < timer.deadline) return
+    session.phase = 'ready'
+    session.timer = null
+  }
+  const next = current(session)
+  const prior = session.rows.find(item => item.id === timer.ownerRowId)
+  if (next?.mode === 'time' && next.status === 'pending' && next.drillId === prior.drillId)
+    startTimedRow(session, next, now)
+}
+
 function reconcile(session, now, foreground) {
   const timer = session.timer
   if (!timer) return
@@ -143,6 +196,8 @@ function reconcile(session, now, foreground) {
     }
     return
   }
+  if (!foreground || !timer.observed || now - timer.observedAt > OBSERVED_GAP_MS)
+    timer.interruptedElapsed ??= Math.min(86400, elapsed(timer, timer.observedAt))
   if (now >= timer.deadline) {
     // Visibility (including a wake lock) is not evidence of completed work.
     session.phase = 'review'
@@ -257,24 +312,7 @@ export function reduceSession(original, command) {
           elapsedBefore: row.practiceSeconds || 0,
           paused: false
         }
-      if (row.mode === 'time') {
-        const elapsedBefore = row.actual || 0
-        session.timer = {
-          kind: 'work',
-          ownerRowId: row.id,
-          startedAt: now,
-          elapsedBefore,
-          target: row.target,
-          deadline: now + Math.max(0, row.target - elapsedBefore) * 1000,
-          observed: true,
-          observedAt: now
-        }
-        if (elapsedBefore >= row.target) {
-          session.phase = 'review'
-          session.timer.observed = false
-          session.timer.reviewElapsed = elapsedBefore
-        }
-      }
+      if (row.mode === 'time') startTimedRow(session, row, now)
       break
     case 'PAUSE_PRACTICE':
       if (session.phase !== 'working' || !session.practiceTimer || session.practiceTimer.paused) return original
@@ -339,9 +377,22 @@ export function reduceSession(original, command) {
       session.phase = 'ready'
       session.timer = null
       break
+    case 'INTERRUPT_HANDS_FREE':
+      if (session.phase === 'working' && work) {
+        row.actual = work.interruptedElapsed ?? observedElapsed(work, now)
+        row.status = 'stopped'
+        session.phase = 'ready'
+        session.timer = null
+      } else if (session.phase === 'rest' && !session.timer.paused) {
+        session.timer.remainingSec = Math.max(0, (session.timer.deadline - now) / 1000)
+        session.timer.paused = true
+      } else return original
+      break
     case 'TICK':
       if (session.phase === 'review') return original
-      reconcile(session, now, true)
+      if (session.timer && Number.isFinite(command.handsFreeSince))
+        tickHandsFree(session, row, now, command.handsFreeSince)
+      else reconcile(session, now, true)
       changed = !!original.timer
       break
     case 'CLOCK_CHANGE':
@@ -409,6 +460,7 @@ export function reduceSession(original, command) {
       if (!work) return original
       if (work.observed && now - work.observedAt <= OBSERVED_GAP_MS) work.observedAt = now
       work.observed = false
+      work.interruptedElapsed ??= Math.min(86400, elapsed(work, work.observedAt))
       break
     case 'CONFIRM_REVIEW':
       if (session.phase !== 'review' || !work) return original
@@ -433,6 +485,7 @@ export function reduceSession(original, command) {
     case 'RESUME_REST':
       if (session.phase !== 'rest' || !session.timer.paused) return original
       session.timer.deadline = now + session.timer.remainingSec * 1000
+      session.timer.observedAt = now
       session.timer.paused = false
       break
     case 'ADJUST_REST':
@@ -699,6 +752,7 @@ export function validateSession(session) {
       at(timer.observedAt)
       quantity(timer.elapsedBefore, 'Elapsed checkpoint')
       if (timer.reviewElapsed != null) quantity(timer.reviewElapsed, 'Review elapsed checkpoint')
+      if (timer.interruptedElapsed != null) quantity(timer.interruptedElapsed, 'Interrupted work checkpoint')
       if (timer.deadline !== timer.startedAt + Math.max(0, timer.target - timer.elapsedBefore) * 1000)
         throw new Error('Work deadline is inconsistent')
       if (timer.target !== current(session).target || typeof timer.observed !== 'boolean')
@@ -706,6 +760,7 @@ export function validateSession(session) {
     } else {
       if (session.phase !== 'rest' || typeof timer.paused !== 'boolean') throw new Error('Rest timer needs rest phase')
       quantity(timer.remainingSec, 'Remaining rest', 3600)
+      if (timer.observedAt != null) at(timer.observedAt)
       if (session.rows.find((row) => row.id === timer.ownerRowId).status !== 'done')
         throw new Error('Rest must belong to recorded work')
     }

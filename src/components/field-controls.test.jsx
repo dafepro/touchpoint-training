@@ -3,7 +3,7 @@
 import { describe, expect, it, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
 import FieldControls from './FieldControls.jsx'
-import { fieldCue } from '../domain/field-cues.js'
+import { fieldCue, nextDrillPrompt } from '../domain/field-cues.js'
 const state = { phase: 'working', paused: false, visible: true, countdown: true, seconds: 4, identity: 'set1' }
 afterEach(() => {
   cleanup()
@@ -133,4 +133,43 @@ describe('browser resource cleanup', () => {
     view.unmount()
     expect(context.close).toHaveBeenCalledOnce()
   })
+})
+
+describe('hands-free field settings', () => {
+  it('shares one wake lock with the manual preference and releases it on exit', async () => {
+    const lock = { release: vi.fn().mockResolvedValue(), addEventListener: vi.fn() }
+    const request = vi.fn().mockResolvedValue(lock)
+    vi.stubGlobal('navigator', { wakeLock: { request } })
+    const props = { ...state, active: true, onLarge: vi.fn() }
+    const view = render(<FieldControls {...props} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Field settings' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Keep screen awake' }))
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Screen kept awake'))
+    view.rerender(<FieldControls {...props} spoken />)
+    expect(request).toHaveBeenCalledOnce()
+    view.rerender(<FieldControls {...props} spoken={false} />)
+    expect(lock.release).not.toHaveBeenCalled()
+    view.unmount()
+    expect(lock.release).toHaveBeenCalledOnce()
+  })
+  it('automatically requests the screen only while spoken sets are enabled', async () => {
+    const lock = { release: vi.fn().mockResolvedValue(), addEventListener: vi.fn() }
+    const request = vi.fn().mockResolvedValue(lock)
+    vi.stubGlobal('navigator', { wakeLock: { request } })
+    const props = { ...state, active: true, onLarge: vi.fn() }
+    const view = render(<FieldControls {...props} spoken />)
+    await waitFor(() => expect(request).toHaveBeenCalledOnce())
+    view.rerender(<FieldControls {...props} spoken={false} />)
+    await waitFor(() => expect(lock.release).toHaveBeenCalledOnce())
+  })
+})
+
+describe('next drill voice prompts', () => {
+  it('uses the player-facing name when short enough to speak at the field', () => {
+    expect(nextDrillPrompt({ title: 'Wall passes' })).toBe('Next, Wall passes. Tap start when ready.')
+  })
+  it.each(['C'.repeat(31), 'A very long description '.repeat(4), 'https://example.com/id', '⚽️'])(
+    'keeps a short spoken handoff for a title unsuitable for the local English voice', title => {
+      expect(nextDrillPrompt({ title })).toBe('Next drill. Tap start when ready.')
+    })
 })

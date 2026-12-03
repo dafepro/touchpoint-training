@@ -10,6 +10,7 @@ import '../styles/playbook-workout.css'
 // All work actions share one stable surface. Completing a set records actual
 // work; navigating or pausing never grants completion of the target.
 export default function PracticeActionDock({
+  handsFree,
   fieldMode = false,
   previousActual,
   onStandardDisplay,
@@ -316,6 +317,22 @@ export default function PracticeActionDock({
           <span>{nextLabel}</span>
         </button>
       </div>
+      {handsFree && !complete && !review && (
+        <button className="pb-hands-free" type="button" aria-label="Hands-free sets"
+          aria-pressed={handsFree.status === 'on'} aria-describedby="hands-free-hint hands-free-explanation"
+          onClick={handsFree.toggle}>
+          <Icon name="volume" size={17} />
+          <strong>Hands-free sets</strong>
+          <small id="hands-free-hint" role="status">{
+            handsFree.status === 'loading' ? 'Loading voice…' :
+            handsFree.status === 'error' ? 'Voice unavailable · Retry' :
+            handsFree.status === 'interrupted' ? 'Audio interrupted · Retry' :
+            handsFree.status === 'on' ? 'Auto-start on' : 'Voice + auto-start'
+          }</small>
+          <span className="qt-visually-hidden" id="hands-free-explanation">Speaks cues, logs timed sets and starts the next set of this drill.</span>
+          <span className="pb-hands-free-switch" aria-hidden="true"><i /></span>
+        </button>
+      )}
       {(rest || review || onUndo) && (
         <div className="qt-control-extras">
           {rest ? (

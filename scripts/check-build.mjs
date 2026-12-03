@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto'
 import { readdir, readFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { basename, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const directory = fileURLToPath(new URL('../dist/', import.meta.url))
@@ -18,6 +19,16 @@ if (paths.includes(resolve(directory, 'sw.js')) === expectedDemo)
   throw new Error('Offline shell must exist only in the production build')
 const scripts = paths.filter((path) => path.endsWith('.js'))
 const text = (await Promise.all(scripts.map((path) => readFile(path, 'utf8')))).join('\n')
+const packs = paths.filter(path => /^field-voice-[a-zA-Z0-9_-]{8,}\.wasm$/.test(basename(path)))
+const voiceWorker = scripts.find(path => /^field-voice-worker-[a-zA-Z0-9_-]+\.js$/.test(basename(path)))
+if (packs.length !== 1 || !voiceWorker) throw new Error('Separate field voice worker or voice pack missing')
+const integrity = 'sha256-' + createHash('sha256').update(await readFile(packs[0])).digest('base64')
+if (!text.includes(integrity)) throw new Error('Voice integrity differs from the packaged model')
+if (!expectedDemo) {
+  const sw = await readFile(resolve(directory, 'sw.js'), 'utf8')
+  if (!sw.includes(basename(voiceWorker)) || sw.includes(basename(packs[0])))
+    throw new Error('The offline shell must include the voice worker and leave the voice download optional')
+}
 const containsDemo = text.includes('SYNTHETIC_TRAINING_DEMO_ONLY')
 if (text.includes('LOCAL_PRIVATE_TRAINING_PREVIEW_ONLY'))
   throw new Error('Private local preview module present in build')

@@ -49,6 +49,14 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn('assets/featured-practice.json', metadata['files'])
         self.assertEqual(verify(self.output, SHA), metadata)
 
+    def test_release_validates_the_optional_voice_binary(self):
+        pack = 'assets/assets/field-voice-Abc12345.wasm'
+        valid = b'\0asm\x01\0\0\0'
+        self.assertIn(pack, audit_files({**self.files, pack: valid}, SHA))
+        for name, data in [(pack, b'bad'), (pack, valid + bytes(8*1024*1024)), ('assets/assets/other.wasm', valid)]:
+            with self.assertRaises(ValueError):
+                audit_files({**self.files, name: data}, SHA)
+
     def test_only_terminal_wrangler_debug_reference_is_removed(self):
         self.assertEqual(worker_entry(b'export default {};\n//# sourceMappingURL=index.js.map\n'), b'export default {};\n')
         other = b'export default {};\n//# sourceMappingURL=unexpected.map\n'
