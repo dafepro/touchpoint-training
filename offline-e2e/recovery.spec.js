@@ -113,12 +113,12 @@ test('the voice downloads on demand and speaks in a new page after the server di
   await expect.poll(audible).toBe(true)
   expect(voiceRequests()).toHaveLength(1)
   await button('Back to practice, keeping your progress').click()
-  await expect(button('Resume practice')).toBeVisible()
+  await expect(button('Continue practice')).toBeVisible()
 
   site.disconnect()
   if (browserName === 'chromium') await context.setOffline(true)
   await page.reload()
-  await button('Resume practice').click()
+  await button('Continue practice').click()
   await expect(voice).toHaveAttribute('aria-pressed', 'false')
   expect(await audible()).toBe(false)
   await voice.click()
@@ -137,7 +137,7 @@ test('production shell reloads offline with saved work and reconnects without re
   await page.evaluate(() => navigator.serviceWorker.ready)
   await page.getByRole('button', { name: 'Start practice', exact: true }).click()
   await page.getByRole('button', { name: 'Back to practice, keeping your progress', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Resume practice', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Continue practice', exact: true })).toBeVisible()
   const readActive = () =>
     page.evaluate(async () => {
       const db = await new Promise((resolve, reject) => {
@@ -158,12 +158,12 @@ test('production shell reloads offline with saved work and reconnects without re
   site.disconnect()
   if (browserName === 'chromium') await context.setOffline(true)
   await page.reload()
-  await expect(page.getByRole('button', { name: 'Resume practice', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Continue practice', exact: true })).toBeVisible()
   await expect(page.getByText('Saved library', { exact: true })).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('offline-resume.png'), fullPage: true })
   expect((await readActive()).assignment).toEqual(before.assignment)
   expect((await readActive()).id).toBe(before.id)
-  await page.getByRole('button', { name: 'Resume practice', exact: true }).click()
+  await page.getByRole('button', { name: 'Continue practice', exact: true }).click()
   await expect(page.getByRole('region', { name: 'Practice controls' })).toBeVisible()
   await page.getByRole('button', { name: 'Back to practice, keeping your progress', exact: true }).click()
   site.update()
@@ -175,7 +175,7 @@ test('production shell reloads offline with saved work and reconnects without re
       page.evaluate(() => JSON.parse(localStorage.getItem('quicktrack-training:catalog-cache-v1')).catalog.revision)
     )
     .toBe('e2e-updated')
-  await expect(page.getByRole('button', { name: 'Resume practice', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Continue practice', exact: true })).toBeVisible()
   expect((await readActive()).assignment).toEqual(before.assignment)
   const cached = await page.evaluate(async () =>
     (

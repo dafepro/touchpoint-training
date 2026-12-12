@@ -1,31 +1,46 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import Icon from '../components/Icon.jsx'
 import KickableBall from '../components/KickableBall.jsx'
+import PracticeContinuation from '../components/PracticeContinuation.jsx'
 import PracticePreparation from '../components/PracticePreparation.jsx'
 import PracticeSequence from '../components/PracticeSequence.jsx'
 import Reveal from '../components/Reveal.jsx'
 import { newestSessions } from '../domain/player-history.js'
 import { compactTarget, drillPrescriptionKey } from '../domain/drill-selection.js'
 import { practiceKey } from '../domain/practice-favorites.js'
+import { isUnfinishedSession } from '../domain/practice-continuation.js'
 import { Button, EmptyState, countLabel } from '../components/ui.jsx'
 
-export function recentPracticeSessions(history = []) {
-  const found = new Set()
-  return newestSessions(history.slice().reverse())
-    .filter((session) => {
-      const assignment = session.assignment
-      if (!assignment?.drills?.length) return false
-      const identity = session.origin === 'single-drill' ? drillPrescriptionKey(assignment.drills[0]) : practiceKey(assignment)
-      if (found.has(identity)) return false
-      found.add(identity)
-      return true
-    })
+function recentIdentity(session) {
+  return session.origin === 'single-drill'
+    ? 'drill/' + drillPrescriptionKey(session.assignment.drills[0])
+    : practiceKey(session.assignment)
+}
+
+export function recentPracticeSessions(history = [], activeSession) {
+  const candidates = history.filter(session => session.assignment?.drills?.length && (!activeSession || session.id !== activeSession.id)).reverse()
+  if (activeSession?.assignment?.drills?.length) candidates.push(activeSession)
+  const ordered = newestSessions(candidates)
+  const unfinished = ordered.filter(isUnfinishedSession)
+  const found = new Set(unfinished.map(recentIdentity))
+  const recent = [...unfinished]
+  for (const session of ordered) {
+    const identity = recentIdentity(session)
+    if (found.has(identity)) continue
+    recent.push(session)
+    found.add(identity)
+  }
+  return recent
 }
 
 // Keep a closing plan mounted for its height transition, then release its videos.
 function PracticeCard({
   practice,
   standaloneDrill,
+  unfinished,
+  showDate,
+  onContinueSession,
+  onStartOverSession,
   chosen,
   starred,
   showLineup,
@@ -51,7 +66,15 @@ function PracticeCard({
     return () => window.clearTimeout(timer)
   }, [chosen])
   return (
-    <article className="pb-library-card" data-selected={chosen}>
+    <article className="pb-library-card" data-selected={chosen} data-unfinished={!!unfinished}
+      aria-label={unfinished ? (standaloneDrill ? 'Unfinished drill' : 'Unfinished practice') : undefined}>
+      {unfinished && (
+        <PracticeContinuation compact session={unfinished} onContinue={onContinueSession} disabled={disabled} showDate={showDate}>
+          <Button variant="text" onClick={() => onStartOverSession(unfinished)} disabled={disabled || !onStartOverSession}>
+            Start over
+          </Button>
+        </PracticeContinuation>
+      )}
       <button
         type="button"
         className="pb-practice-choice"
@@ -59,7 +82,7 @@ function PracticeCard({
         aria-controls={panelId}
         onClick={onSelect}
       >
-        <span>
+        {unfinished ? <span>{standaloneDrill ? 'Drill details' : 'Practice details'}</span> : <span>
           <strong>{practice.title}</strong>
           <small className={showLineup ? 'pb-saved-lineup' : undefined}>
             {standaloneDrill ? `Drill · ${compactTarget(practice.drills[0])}` : showLineup ? (
@@ -75,7 +98,7 @@ function PracticeCard({
               </>
             )}
           </small>
-        </span>
+        </span>}
         <Icon name="down" size={18} />
       </button>
       <Reveal id={panelId} open={chosen}>
@@ -83,9 +106,9 @@ function PracticeCard({
           <section className="pb-practice-sheet pb-selected-practice" aria-label={standaloneDrill ? 'Selected drill' : 'Selected whole practice'}>
             {!standaloneDrill && <PracticePreparation practice={practice} />}
             <div className="pb-selected-start">
-              <Button icon="forward" disabled={disabled} onClick={() => standaloneDrill ? onStartDrill(practice.drills[0]) : onStart(practice)}>
+              {!unfinished && <Button icon="forward" disabled={disabled} onClick={() => standaloneDrill ? onStartDrill(practice.drills[0]) : onStart(practice)}>
                 {standaloneDrill ? 'Do drill again' : 'Start this practice'}
-              </Button>
+              </Button>}
               {!standaloneDrill && onStar && (
                 <button
                   type="button"
@@ -122,6 +145,9 @@ export default function MyPracticesView({
   onChange,
   saved = [],
   history = [],
+  activeSession,
+  onContinueSession,
+  onStartOverSession,
   featured,
   onStart,
   onStartDrill,
@@ -152,7 +178,7 @@ export default function MyPracticesView({
   const update = (fields) => (onChange || setLocalView)((current) => ({ ...current, ...fields }))
   const setSelected = (selected) => update({ selected })
   const setQuery = (query) => update({ query, selected: null })
-  const recent = useMemo(() => recentPracticeSessions(history), [history])
+  const recent = useMemo(() => recentPracticeSessions(history, activeSession), [history, activeSession])
   const tab = chosenTab === 'recent' ? 'recent' : 'saved'
   const collection = tab === 'saved' ? saved.map(assignment => ({ assignment })) : recent
   const titleCounts = new Map()
@@ -216,16 +242,22 @@ export default function MyPracticesView({
         )}
         {list.length ? (
           <div className="pb-practice-choices" aria-label={`${tab === 'saved' ? 'Saved' : 'Recent'} practices`}>
-            {list.map(({ assignment: practice, origin }) => {
+            {list.map(record => {
+              const { assignment: practice, origin } = record
               const standaloneDrill = origin === 'single-drill'
-              const key = standaloneDrill ? 'drill/' + practiceKey(practice) : practiceKey(practice)
+              const unfinished = tab === 'recent' && isUnfinishedSession(record)
+              const key = unfinished ? 'session/' + record.id : (standaloneDrill ? 'drill/' : '') + practiceKey(practice)
               return (
                 <PracticeCard
                   key={key}
                   practice={practice}
                   standaloneDrill={standaloneDrill}
+                  unfinished={unfinished ? record : null}
+                  showDate={titleCounts.get(practice.title) > 1}
+                  onContinueSession={onContinueSession}
+                  onStartOverSession={onStartOverSession}
                   chosen={key === selected}
-                  starred={!standaloneDrill && savedKeys.has(key)}
+                  starred={!standaloneDrill && savedKeys.has(practiceKey(practice))}
                   showLineup={practice.id.startsWith('mix-') || titleCounts.get(practice.title) > 1}
                   recent={tab === 'recent'}
                   onSelect={() => setSelected(key === selected ? '' : key)}

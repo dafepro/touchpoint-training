@@ -169,8 +169,32 @@
 .pb-assignments--embedded > .pb-disclosure { margin-top: 6px; }
 .pb-home-coach > .pb-disclosure-trigger { color: var(--qt-muted); font-weight: 500; }
 .pb-home .pb-home-resume { border-top: 3px solid #466844; }
-.pb-home-resume h2 { margin-bottom: 0; }
-.pb-home-resume > p { margin: 0; color: var(--qt-muted); }
+.pb-continuation { display: grid; gap: 14px; min-width: 0; }
+.pb-checkpoint-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+.pb-checkpoint-heading time { font: 500 12px/1.4 var(--qt-body); color: var(--qt-muted); }
+.pb-checkpoint-heading :is(h2, h3) { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
+.pb-checkpoint-detail {
+  margin: 0;
+  border-inline-start: 3px solid #7a8b60;
+  padding: 4px 0 4px 10px;
+  color: var(--qt-text);
+  font: 600 14px/1.5 var(--qt-body);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.pb-continuation--recent { gap: 9px; padding: 14px 16px 4px; }
+.pb-continuation--recent h3 { font: 700 21px/1.2 var(--qt-display); letter-spacing: -.02em; }
+.pb-continue-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; }
+.pb-continue-actions > .qt-button { min-height: 44px; width: auto; margin: 0; }
+.pb-continue-actions > .pb-assignment-start { padding-inline: 12px; background: #a94622; color: #fffaf4; }
+.pb-library-card[data-unfinished='true'] > .pb-practice-choice {
+  min-height: 44px; padding: 6px 16px; color: var(--qt-muted); font: 600 13px/1.4 var(--qt-body);
+}
 .pb-find-practice {
   display: flex;
   align-items: center;
@@ -220,9 +244,31 @@ button.pb-find-more {
   padding-inline: 0;
   min-height: 44px;
 }
+.pb-home .pb-home-resume .pb-home-start-options {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 8px;
+}
+.pb-home .pb-home-resume .pb-assignment-start {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+.pb-home .pb-home-resume :is(.pb-find-practice, .pb-find-more) {
+  grid-column: auto;
+  justify-self: start;
+  justify-content: flex-start;
+  width: auto;
+  min-height: 44px;
+  padding-inline: 0;
+  border: 0;
+  background: transparent;
+  color: var(--qt-link);
+  font-size: 13px;
+}
+.pb-home .pb-home-resume :is(.pb-find-practice, .pb-find-more):hover { text-decoration: underline; }
 @media (max-width: 359px) {
   .pb-home-start-options .pb-find-practice > svg,
   .pb-home-start-options .qt-button > svg { display: none; }
+  .pb-home-resume .pb-home-start-options .pb-find-practice > svg { display: block; width: 16px; }
 }
 @media (hover: hover) {
   .pb-find-practice:hover, .pb-find-more:hover { background: var(--qt-surface-2); }

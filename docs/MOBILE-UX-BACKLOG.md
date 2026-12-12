@@ -19,7 +19,7 @@ Two independent mobile walkthroughs on December 1, 2026 followed a featured prac
 | 13 | Implemented and verified | Let players change one drill in a suggested mix and keep a mix they like. | From a three-drill preview, swap one drill while the other two retain their order and targets. Show when there is no compatible replacement. Save the mix before starting it. On a later visit, a player can distinguish two saved mixes by their focus or drill names and reopen the exact saved lineup. |
 | 14 | Implemented and verified | Let a player put the phone down during timed sets. | The player can turn on Hands-free sets in a timed drill, hear the side and time, follow the final three seconds and rest, and start the next set of that drill automatically. Leaving the screen pauses guidance. A different drill and the final save wait for the player. After one online voice download the cues also work offline. |
 | 15 | Implemented and verified | Keep one drill and a whole practice distinct from start through finish. | Start a single drill from the library, leave it, resume it and finish it using drill-specific actions. Try another drill returns to the same filtered list and position. A full practice containing one drill still follows the practice flow. |
-| 16 | Queued | Make Home the reliable place to continue unfinished work. | After eight reps, both Back and Save and leave offer Continue on Home with the drill, set and recorded reps. Recent offers the same continuation. Starting over is an explicit secondary action. |
+| 16 | Implemented and verified | Make Home the reliable place to continue unfinished work. | After eight reps, both Back and Save and leave offer Continue on Home with the drill, set and recorded reps. Recent offers the same continuation. Starting over is an explicit secondary action. |
 | 17 | Queued | Give each set one finish action that says what it records. | The button reads Log 15 reps & rest or Log 20 sec & rest and responds to adjustments. A naturally expired timer shows one next action. Interrupted timing still prompts for the actual work. |
 | 18 | Queued | Let the player choose by the soccer skill they want to play. | Shooting, Dribbling, Passing and Pick for me lead to playable options with time and gear. If space is the limiting factor, the player can choose a suitable footprint directly. |
 | 19 | Queued | Keep demonstrations useful with YouTube blocked. | On a restricted phone, opening a demo still shows the movement cue and either a visual sequence or a coach-provided hosted clip. One tap returns to the same set. |
@@ -110,6 +110,12 @@ Phone walkthroughs saved a mix, swapped its middle drill, saved the edited mix, 
 ## Item 15 verification
 
 At 320 and 390 pixels wide, the player can start Two-cone control from Do one drill, leave during the drill, resume it, reload the player and finish. Reloading the recap keeps Try another drill available. Returning restores the library query, video filter and selected row. A second walkthrough covered an expanded list, scroll position and keyboard focus. Starting a drill changed its recommendation rank, so the return check also verifies that the visible rows keep their order. A practice created with only one drill retained its practice start, resume and completion actions.
+
+## Item 16 verification
+
+On Home and in My playbook → Recent, Continue practice shows the drill, set and recorded work. Back pauses the practice. Save and leave returns a player doing a whole practice to Home. Recent keeps unfinished attempts individually selectable. Start over asks for confirmation and keeps the earlier counts in History.
+
+Phone walkthroughs at 320 and 390 pixels left Agility foundations at Glute bridges, set 1 of 2, with 8 of 15 reps. Both Home and Recent reopened the same set with eight reps after a reload. A second save updated it to nine. A separate browser journey resumed drill 2, set 2 and finished with a single history entry. Session and storage tests cover rest, warm-up, cooldown, timed work, switching between two unfinished attempts and restoring a backup.
 
 ## Visual checks across the backlog
 

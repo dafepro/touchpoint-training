@@ -90,14 +90,44 @@ export function createStartedSession(assignment, { id, now, commandId = `start-$
 export function resumeSavedSession(saved, now) {
   if (saved.status !== 'partial') throw new Error('Only partial sessions can be resumed.')
   const session = clone(saved)
+  const checkpoint = session.continuation
+  delete session.continuation
+  delete session.superseded
   delete session.cooldownSeconds
-  const selectedDrill = current(session)?.drillId
-  for (const row of session.rows) {
-    if (row.status === 'done' && !row.prescriptionMet) row.status = 'stopped'
+  session.status = 'active'
+  session.endedAt = null
+  if (checkpoint?.phase === 'cooldown' || checkpoint?.phase === 'warmup') {
+    session.phase = checkpoint.phase
+    const cooldown = checkpoint.phase === 'cooldown'
+    const prescription = cooldown ? prescribedCooldown(session.assignment) : prescribedWarmup(session.assignment)
+    session[checkpoint.phase] = { ...prescription, elapsedSec: checkpoint.elapsedSec,
+      startedAt: !cooldown || checkpoint.begun ? now : null,
+      ...(cooldown && { begun: checkpoint.begun }) }
+    return session
   }
-  const row = session.rows.find(item => item.drillId === selectedDrill && pending(item)) || session.rows.find(pending)
+  if (checkpoint?.phase === 'rest') {
+    session.phase = 'rest'
+    session.timer = { kind: 'rest', ownerRowId: checkpoint.ownerRowId, observedAt: now,
+      deadline: now + checkpoint.remainingSec * 1000, remainingSec: checkpoint.remainingSec, paused: false }
+    return session
+  }
+  // History also lets players revisit an already logged, below-target result.
+  // Only reopen those rows when the original attempt had no sets left to do.
+  if (!session.rows.some(pending))
+    for (const row of session.rows) {
+      if (!row.prescriptionMet) row.status = 'stopped'
+    }
+  const selected = current(session)
+  const row = selected && pending(selected) ? selected : session.rows.find(pending)
   if (!row) throw new Error('This session has no remaining work.')
-  Object.assign(session, { currentRowId: row.id, endedAt: null, status: 'active', phase: 'ready', lastCompletion: null })
+  Object.assign(session, { currentRowId: row.id, phase: 'ready', lastCompletion: null })
+  if (checkpoint?.phase === 'review') {
+    startTimedRow(session, row, now)
+    session.phase = 'review'
+    session.timer.observed = false
+    session.timer.reviewElapsed = checkpoint.elapsedSec
+    return session
+  }
   return reduceSession(session, { type: 'START', id: crypto.randomUUID(), sessionId: session.id, rowId: row.id, now })
 }
 function advance(session, row) {
@@ -511,9 +541,24 @@ export function reduceSession(original, command) {
       }
       break
     case 'FINISH':
+      // A history record has no running timers. Keep the exact interval that
+      // Save and leave interrupted so resuming starts a fresh clock from it.
+      if (command.saveForLater) {
+        if (session.warmup || session.cooldown) {
+          const interval = session.warmup || session.cooldown
+          session.continuation = { phase: session.phase, elapsedSec: intervalElapsed(interval, now),
+            ...(session.cooldown && { begun: interval.begun }) }
+        } else if (session.phase === 'rest') {
+          const timer = session.timer
+          const remainingSec = timer.paused ? timer.remainingSec : Math.max(0, (timer.deadline - now) / 1000)
+          if (remainingSec > 0) session.continuation = { phase: 'rest', ownerRowId: timer.ownerRowId, remainingSec }
+        } else if (session.phase === 'review') {
+          session.continuation = { phase: 'review', elapsedSec: work.reviewElapsed ?? observedElapsed(work, now) }
+        }
+      }
       delete session.warmup
       if (session.cooldown) {
-        session.cooldownSeconds = session.cooldown.begun ? intervalElapsed(session.cooldown, now) : null
+        if (!session.continuation) session.cooldownSeconds = session.cooldown.begun ? intervalElapsed(session.cooldown, now) : null
         delete session.cooldown
       }
       checkpointPractice(session, now)
@@ -522,7 +567,7 @@ export function reduceSession(original, command) {
         row.status = 'stopped'
         row.prescriptionMet = false
       }
-      session.status = session.rows.every((item) => item.status === 'done' && item.prescriptionMet)
+      session.status = !session.continuation && session.rows.every((item) => item.status === 'done' && item.prescriptionMet)
         ? 'completed'
         : 'partial'
       session.endedAt = now
@@ -634,6 +679,37 @@ export function validateSession(session) {
   })
   if (!phases.includes(session.phase) || !['active', 'completed', 'partial'].includes(session.status))
     throw new Error('Invalid session state')
+  if (session.superseded !== undefined && (typeof session.superseded !== 'boolean' || session.status === 'active'))
+    throw new Error('Invalid restarted session')
+  if (session.continuation !== undefined) {
+    const saved = session.continuation
+    if (session.status !== 'partial' || !saved || !['warmup', 'cooldown', 'rest', 'review'].includes(saved.phase))
+      throw new Error('Invalid saved continuation')
+    const selected = current(session)
+    if (saved.phase === 'cooldown') {
+      const prescription = prescribedCooldown(session.assignment)
+      if (!prescription || session.rows.some(pending) || session.currentRowId !== null || session.cooldownSeconds !== undefined ||
+          typeof saved.begun !== 'boolean' || (!saved.begun && saved.elapsedSec !== 0))
+        throw new Error('Invalid saved cooldown')
+      quantity(saved.elapsedSec, 'Saved cooldown time', prescription.durationSec ?? 86400)
+    } else {
+      if (!selected || selected !== session.rows.find(item => item.drillId === selected.drillId && pending(item)))
+        throw new Error('Saved continuation needs its unfinished set')
+      if (saved.phase === 'warmup') {
+        const prescription = prescribedWarmup(session.assignment)
+        if (!prescription || selected !== session.rows[0] || session.rows.some(item => item.status !== 'pending') || session.lastCompletion)
+          throw new Error('Invalid saved warm-up')
+        quantity(saved.elapsedSec, 'Saved warm-up time', prescription.durationSec ?? 86400)
+      } else if (saved.phase === 'rest') {
+        if (session.rows.find(item => item.id === saved.ownerRowId)?.status !== 'done')
+          throw new Error('Saved rest needs its recorded set')
+        quantity(saved.remainingSec, 'Saved rest time', 3600)
+      } else {
+        if (selected.mode !== 'time') throw new Error('Saved time review needs a timed set')
+        quantity(saved.elapsedSec, 'Saved review time', 86400)
+      }
+    }
+  }
   if (session.handledWarmupCue !== undefined && (typeof session.handledWarmupCue !== 'string' || session.handledWarmupCue.length > 2000))
     throw new Error('Invalid warm-up cue')
   if (session.phase === 'cooldown' || session.cooldown != null) {

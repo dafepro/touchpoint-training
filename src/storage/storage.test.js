@@ -150,6 +150,58 @@ describe('explicit session removal', () => {
 })
 
 describe('continuing a saved session', () => {
+  function repAttempt(id, reps) {
+    const assignment = structuredClone(selectCurrentAssignment(syntheticCatalog))
+    assignment.drills = [{ ...assignment.drills.find(drill => drill.mode === 'reps'), reps: 15, sets: 2, side: 'both' }]
+    let session = { ...createSession(assignment, { id, now: 0 }), origin: 'assigned', coachAssignmentId: 'coach-task' }
+    for (const type of ['START', 'COUNT_REPS']) {
+      session = reduceSession(session, { type, id: crypto.randomUUID(), sessionId: id, rowId: session.currentRowId, actual: reps, now: 100 })
+    }
+    return session
+  }
+  const park = session => reduceSession(session, {
+    type: 'FINISH', saveForLater: true, id: crypto.randomUUID(), sessionId: session.id, now: 200
+  })
+  it('switches between unfinished attempts atomically and preserves the original receipt if the resumed work is discarded', async () => {
+    const repo = repository()
+    const first = repAttempt('first-attempt', 8)
+    const second = park(repAttempt('second-attempt', 4))
+    const initial = await repo.save({ ...emptyProgress(), activeSession: first, sessions: [second] })
+    const switched = await repo.continuePartial(second.id, initial.revision, 300)
+    expect(switched.activeSession).toMatchObject({ id: second.id, coachAssignmentId: 'coach-task' })
+    expect(switched.activeSession.rows[0].actual).toBe(4)
+    expect(switched.sessions.map(s => s.id)).toEqual([first.id])
+    expect(switched.sessions[0].rows[0].actual).toBe(8)
+    expect(await repo.continuePartial(second.id, switched.revision, 350)).toEqual(switched)
+    await expect(repo.continuePartial(first.id, initial.revision, 400)).rejects.toThrow(ProgressConflictError)
+    await expect(repo.continuePartial('missing', switched.revision, 400)).rejects.toThrow('no longer unfinished')
+    expect(await repo.load()).toEqual(switched)
+    const again = await repo.continuePartial(first.id, switched.revision, 500)
+    expect(again.activeSession.rows[0].actual).toBe(8)
+    const discarded = await repo.discardActive(first.id, again.revision)
+    expect(discarded.sessions.map(s => s.id).sort()).toEqual([first.id, second.id])
+    expect(discarded.sessions.find(s => s.id === first.id)).toEqual(switched.sessions[0])
+  })
+  it.each(['active', 'saved'])('explicitly restarts a %s attempt while keeping all previous counts', async (source) => {
+    const repo = repository()
+    const old = repAttempt('eight-reps', 8)
+    const initial = await repo.save({ ...emptyProgress(), activeSession: source === 'active' ? old : repAttempt('other-attempt', 5),
+      sessions: source === 'saved' ? [park(old)] : [] })
+    const next = await repo.restartSession(old.id, initial.revision, 300)
+    expect(next.activeSession.id).not.toBe(old.id)
+    expect(next.activeSession).toMatchObject({ assignment: old.assignment, origin: old.origin, coachAssignmentId: old.coachAssignmentId })
+    expect(next.activeSession.rows[0].actual ?? 0).toBe(0)
+    const archived = next.sessions.find(s => s.id === old.id)
+    expect(archived.superseded).toBe(true)
+    expect(archived.rows[0].actual).toBe(8)
+    if (source === 'saved') {
+      expect(next.sessions.find(s => s.id === 'other-attempt').rows[0].actual).toBe(5)
+      const restored = mergeProgress(next, { ...emptyProgress(), sessions: initial.sessions })
+      expect(restored.sessions.find(s => s.id === old.id)).toEqual(archived)
+    }
+    await expect(repo.restartSession(old.id, next.revision, 400)).rejects.toThrow('no longer unfinished')
+    expect(await repo.load()).toEqual(next)
+  })
   it('resumes an early final set at its actual count and restores the prior receipt on discard, even after restoring a backup', async () => {
     const assignment = structuredClone(selectCurrentAssignment(syntheticCatalog))
     assignment.drills = [{ ...assignment.drills.find(drill => drill.mode === 'reps'), sets: 1, side: 'both', reps: 10 }]
