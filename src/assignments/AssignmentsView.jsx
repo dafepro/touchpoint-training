@@ -231,17 +231,20 @@ function PracticeAssignment({
 }
 
 function ResumePractice({ session, onResume, disabled, alternative }) {
+  const standaloneDrill = session.origin === 'single-drill'
   const row = session.rows.find((item) => item.id === session.currentRowId)
   const drill = row && session.assignment.drills.find((item) => item.id === row.drillId)
   const review = isVideoReview(session.assignment)
-  const context = session.phase === 'cooldown' ? 'Cooldown' : session.phase === 'warmup' ? 'Warm-up' : drill?.title
+  const set = row && drill?.sets > 1 ? `Set ${row.setNumber} of ${drill.sets}` : null
+  const context = session.phase === 'cooldown' ? 'Cooldown' : session.phase === 'warmup' ? 'Warm-up' :
+    [!standaloneDrill && drill?.title, set].filter(Boolean).join(' · ')
   return (
-    <article className="pb-assignment-card pb-home-resume" aria-label="Practice in progress">
-      <div><span className="pb-state-chip">In progress</span><h2>{session.assignment.title}</h2></div>
-      {context && <p>{context}{row && session.phase !== 'warmup' && drill?.sets > 1 && ` · Set ${row.setNumber} of ${drill.sets}`}</p>}
+    <article className="pb-assignment-card pb-home-resume" aria-label={standaloneDrill ? 'Drill in progress' : 'Practice in progress'}>
+      <div><span className="pb-state-chip">{standaloneDrill ? 'Drill in progress' : 'In progress'}</span><h2>{session.assignment.title}</h2></div>
+      {context && <p>{context}</p>}
       <HomePracticeActions alternative={alternative}>
         <Button className="pb-assignment-start" icon="play" onClick={onResume} disabled={disabled}>
-          {review ? 'Resume review' : 'Resume practice'}
+          {standaloneDrill ? 'Resume drill' : review ? 'Resume review' : 'Resume practice'}
         </Button>
       </HomePracticeActions>
     </article>

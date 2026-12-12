@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import TodayView from '../views/TodayView.jsx'
-import MyPracticesView, { recentPractices } from '../views/MyPracticesView.jsx'
+import MyPracticesView, { recentPracticeSessions } from '../views/MyPracticesView.jsx'
 import OwnDrillView from '../views/OwnDrillView.jsx'
 import RandomPracticeView from '../views/RandomPracticeView.jsx'
 import PracticeReview from './PracticeReview.jsx'
@@ -65,11 +65,37 @@ describe('Playbook whole-practice entry', () => {
     const older = { ...assignment, revision: 'v0' }
     const history = [{ assignment: older }, { assignment }, { assignment }]
     const snapshot = structuredClone(history)
-    const result = recentPractices(history)
+    const result = recentPracticeSessions(history).map(session => session.assignment)
     expect(result).toEqual([assignment, older])
     expect(result[0]).toBe(assignment)
     expect(validateAssignment(result[0])).toEqual(assignment)
     expect(history).toEqual(snapshot)
+  })
+  it('shows the latest matching drill once in Recent while preserving each prescription and whole practice', () => {
+    const record = (id, origin, overrides = {}) => ({
+      origin,
+      assignment: { ...assignment, id, drills: [{ ...drill, id: 'occurrence-' + id, mode: 'reps', reps: 5, ...overrides }] }
+    })
+    const history = [record('old', 'single-drill'), record('twice', 'single-drill', { sets: 2 }),
+      record('whole', 'personal'), record('new', 'single-drill')]
+    expect(recentPracticeSessions(history).map(session => session.assignment.id)).toEqual(['new', 'whole', 'twice'])
+    expect(history).toHaveLength(4)
+  })
+  it('reopens standalone drills and one-drill practices according to how they were started', () => {
+    const renderRecent = origin => renderToStaticMarkup(
+      <MyPracticesView history={[{ assignment, origin }]} onStart={noop} onStartDrill={noop}
+        value={{ tab: 'recent', query: '', selected: origin === 'single-drill' ? 'drill/assigned:v1' : 'assigned:v1' }} />
+    )
+    const single = renderRecent('single-drill')
+    expect(single).toContain('Do drill again')
+    expect(single).toContain('Selected drill')
+    expect(single).toContain('Build a practice with this drill')
+    expect(single).not.toContain('Start this practice')
+    for (const origin of ['featured', 'personal', undefined]) {
+      const practice = renderRecent(origin)
+      expect(practice).toContain('Start this practice')
+      expect(practice).not.toContain('Do drill again')
+    }
   })
   it('starts saved sessions as a whole before exposing drill inspection', () => {
     const html = renderToStaticMarkup(

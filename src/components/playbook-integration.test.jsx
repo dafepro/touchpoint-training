@@ -391,15 +391,15 @@ describe('Playbook connected React flows with durable local storage', () => {
     await waitFor(async () => expect((await state()).activeSession?.phase).toBe('working'))
     await fill(screen.getByRole('spinbutton', { name: 'Reps to record', exact: true }), '4')
     elapsed += 1000
-    await user.click(button('Done'))
-    await screen.findByRole('heading', { name: 'Session saved', exact: true })
+    await user.click(button('Finish drill'))
+    await screen.findByRole('heading', { name: 'Drill saved', exact: true })
     const recorded = (await state()).sessions[0]
     expect(recorded.rows[0].actual).toBe(4)
     expect(recorded.rows[0].target).toBe(5)
     expect(recorded.status).toBe('partial')
     await user.click(button('View history'))
-    expect(recorded.origin).toBe('personal')
-    await user.click(screen.getByRole('button', { name: /Self-made.*My close touches/ }))
+    expect(recorded.origin).toBe('single-drill')
+    await user.click(screen.getByRole('button', { name: /Single drill.*My close touches/ }))
     const history = screen.getByRole('dialog', { name: 'My close touches', exact: true })
     await user.click(within(history).getByRole('button', { name: /My close touches/ }))
     expect(within(history).getByText('Planned: 5 reps · Actual: 4 reps', { exact: true })).toBeTruthy()
@@ -481,7 +481,6 @@ describe('Playbook connected React flows with durable local storage', () => {
   it('keeps the displayed mix available after a failed save and retries without starting a session', async () => {
     await load()
     await user.click(button('Find a practice'))
-    await user.click(screen.getByRole('button', { name: /Surprise me/ }))
     const proposal = screen.getByRole('region', { name: 'Random practice proposal' })
     const titles = () => [...proposal.querySelectorAll('.pb-drill-name strong')].map(item => item.textContent)
     const original = titles()
@@ -513,7 +512,6 @@ describe('Playbook connected React flows with durable local storage', () => {
   it('recovers from a random no-match setup and starts exactly the displayed whole proposal', async () => {
     await load()
     await user.click(button('Find a practice'))
-    await user.click(screen.getByRole('button', { name: /Surprise me/ }))
     await user.click(screen.getByRole('button', { name: /Your setup/ }))
     await user.click(screen.getByRole('checkbox', { name: 'Only drills with a demonstration', exact: true }))
     expect(button('Start this practice').disabled).toBe(true)

@@ -5,7 +5,7 @@ import PracticeShare from './PracticeShare.jsx'
 import PracticeImport from './PracticeImport.jsx'
 import { readPracticeCode } from '../domain/practice-code.js'
 import { practiceKey } from '../domain/practice-favorites.js'
-import { isDrillSelected, toggleDrillSelection, draftMatchesPractice } from '../domain/drill-selection.js'
+import { isActiveStandaloneDrill, isDrillSelected, toggleDrillSelection, draftMatchesPractice } from '../domain/drill-selection.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import DrillDemonstration from './DrillDemonstration.jsx'
@@ -26,6 +26,7 @@ import { transitionView } from '../lib/motion.js'
 import { ROUTES, useSharedPracticeToken } from '../lib/routes.js'
 import { selectCurrentAssignment } from '../domain/index.js'
 import { parseProgressExport } from '../storage/index.js'
+import useDrillBrowser from '../controllers/useDrillBrowser.js'
 import useTrainingController from '../controllers/useTrainingController.js'
 import TrainingShell from '../components/TrainingShell.jsx'
 import Dialog from '../components/Dialog.jsx'
@@ -82,7 +83,9 @@ function TrainingExperienceView({
     assignment.id === currentAssignment.id && assignment.revision === currentAssignment.revision
   const { active, view, progress, ready, error, readOnly, saving, saveFailed } = controller
   const [dialog, setDialog] = useState(null)
-  const [finished, setFinished] = useState(null)
+  const [recentFinish, setFinished] = useState(null)
+  const receiptId = route === 'practice' && !active && typeof window !== 'undefined' && window.history.state?.finishedDrill
+  const finished = recentFinish || (receiptId ? progress.sessions.find(item => item.id === receiptId && item.origin === 'single-drill') : null)
   const [finishingSession, setFinishingSession] = useState(null)
   const [actualDraft, setActual] = useState(null)
   const currentRow = view?.currentRow
@@ -102,6 +105,7 @@ function TrainingExperienceView({
     videoOnly: false,
     videoOrder: 'first'
   })
+  const drillBrowser = useDrillBrowser(databaseName, route === 'drills')
   const [draft, setDraft] = useState({ id: null, title: '', note: '', drills: [] })
   const draftCreated = useRef(false)
   const [libraryView, setLibraryView] = useState({ tab: null, selected: null, query: '' })
@@ -351,13 +355,17 @@ function TrainingExperienceView({
     setDialog(null)
     navigate('build')
   }
-  const startSingleDrill = (drill) =>
-    begin(
+  const startSingleDrill = (drill) => {
+    if (route === 'drills') drillBrowser.remember(drill.id)
+    if (isActiveStandaloneDrill(active, drill)) return resumePractice()
+    return begin(
       createPractice(drill.title, [drill], {
         id: `practice-${crypto.randomUUID()}`,
         revision: `edition-${crypto.randomUUID()}`
-      })
+      }),
+      'single-drill'
     )
+  }
   const cancelOwnEdit = () => {
     setOwnEditingId(null)
     setOwnDraft(initialOwnDrill)
@@ -434,9 +442,25 @@ function TrainingExperienceView({
     window.location.hash = ROUTES[page]
   }
   useEffect(() => {
-    document.getElementById('training-main')?.focus({ preventScroll: true })
-    window.scrollTo(0, 0)
-  }, [route, workspace, finished?.id])
+    const lastDrill = route === 'drills' && drillBrowser.row.current
+      ? document.getElementById(`library-run-${drillBrowser.row.current}`) : null
+    const focusTarget = lastDrill || document.getElementById('training-main')
+    focusTarget?.focus({ preventScroll: true })
+    window.scrollTo(0, route === 'drills' ? drillBrowser.scroll.current : 0)
+  }, [route, workspace, finished?.id, ready])
+
+  const openRunner = () => {
+    setFinished(null)
+    navigate('practice')
+    if (route === 'drills') window.history.replaceState({ ...window.history.state, fromDrillLibrary: true }, '')
+  }
+  const returnToDrills = (keepMessage = false) => {
+    if (window.history.state?.fromDrillLibrary) {
+      if (!keepMessage) setMessage('')
+      setDialog(null)
+      window.history.back()
+    } else navigate('drills', keepMessage)
+  }
   useEffect(() => {
     if (!view?.currentRow) return
     const offered =
@@ -458,10 +482,7 @@ function TrainingExperienceView({
     setStarting(true)
     try {
       const next = await controller.start(assignment, origin, coachAssignmentId)
-      if (next?.activeSession) {
-        setFinished(null)
-        navigate('practice')
-      }
+      if (next?.activeSession) openRunner()
     } finally {
       setStarting(false)
     }
@@ -476,6 +497,8 @@ function TrainingExperienceView({
     const result = next?.sessions.find((item) => item.id === sessionId)
     if (result)
       transitionView(() => {
+        if (result.origin === 'single-drill')
+          window.history.replaceState({ ...window.history.state, finishedDrill: result.id }, '')
         setFinished(result)
         setFinishingSession(null)
         setDialog(null)
@@ -528,8 +551,11 @@ function TrainingExperienceView({
         setDialog(null)
         setFinished(null)
         setFinishingSession(null)
-        setMessage(kind === 'discardActive' ? 'Practice discarded without saving.' : 'Session deleted.')
-        if (kind === 'discardActive') navigate('today', true)
+        if (kind === 'discardActive') {
+          setMessage(session.origin === 'single-drill' ? 'Drill discarded without saving.' : 'Practice discarded without saving.')
+          if (session.origin === 'single-drill') returnToDrills(true)
+          else navigate('today', true)
+        } else setMessage('Session deleted.')
       })
     } catch (failure) {
       setRemovalError(failure.message)
@@ -537,14 +563,25 @@ function TrainingExperienceView({
       setRemovalPending(false)
     }
   }
-  const requestLeave = async () => {
+  const pauseForExit = async () => {
     if (!active) return
     if (view?.phase === 'working') {
-      if (drill?.mode === 'practice' && !view.practicePaused) await send('PAUSE_PRACTICE')
-      else if (drill?.mode === 'time') await send('STOP')
+      if (view.drill?.mode === 'practice' && !view.practicePaused) await send('PAUSE_PRACTICE')
+      else if (view.drill?.mode === 'time') await send('STOP')
     } else if (view?.phase === 'warmup' && active.warmup.startedAt !== null) await send('PAUSE_WARMUP')
     else if (view?.phase === 'cooldown' && active.cooldown.startedAt !== null) await send('PAUSE_COOLDOWN')
     else if (view?.phase === 'rest' && !active.timer?.paused) await send('PAUSE_REST')
+  }
+  // The browser Back gesture bypasses the runner's Back button.
+  const previousRoute = useRef(route)
+  useEffect(() => {
+    const leftRunner = previousRoute.current === 'practice' && route !== 'practice'
+    previousRoute.current = route
+    if (leftRunner && !readOnly && active?.origin === 'single-drill') void pauseForExit()
+  }, [route])
+  const requestLeave = async () => {
+    if (!active) return
+    await pauseForExit()
     setRemovalError('')
     setDialog({ type: 'finish', session: active })
   }
@@ -559,8 +596,7 @@ function TrainingExperienceView({
   const resumePractice = async () => {
     await resumePausedWork()
     setDialog(null)
-    setFinished(null)
-    navigate('practice')
+    openRunner()
   }
   const resumeSaved = async (session) => {
     if (readOnly || starting) return
@@ -619,6 +655,7 @@ function TrainingExperienceView({
   const visualActive = active || finishingSession?.session
   const visualView = view || finishingSession?.view
   const shown = finished || visualActive
+  const standaloneDrill = shown?.origin === 'single-drill'
   const reviewOnly = isVideoReview(shown?.assignment || currentAssignment)
   const selfPaced = isSelfPacedPractice(shown?.assignment || currentAssignment)
   const drill = visualView?.drill || visualActive?.assignment.drills.at(-1)
@@ -642,15 +679,15 @@ function TrainingExperienceView({
       return
     void recordWork('SELECT_DRILL', { drillId })
   }
-  const phaseAnnouncement = view?.phase === 'cooldown' ? 'All sets recorded. Cooldown is next.' : view?.phase === 'warmup' ? 'Warm-up before the first drill.' : view
-    ? `${view.drill?.title || 'Practice'}: ${view.phase === 'review' ? 'Review elapsed set. Confirm completed work.' : view.phase === 'rest' ? (active.timer?.paused ? 'Rest paused.' : 'Rest started.') : view.phase === 'ready' ? (reviewOnly ? 'Ready to review this video.' : selfPaced ? 'Ready. Start the next drill when you are ready.' : 'Ready. Start the next set when you are ready.') : view.phase === 'complete' ? (reviewOnly ? 'All videos reviewed. Save your review.' : selfPaced ? 'All drills practiced. Finish to save the session.' : 'All sets recorded. Finish to save the session.') : selfPaced ? 'Drill started.' : 'Set started.'}`
+  const phaseAnnouncement = route !== 'practice' ? '' : view?.phase === 'cooldown' ? 'All sets recorded. Cooldown is next.' : view?.phase === 'warmup' ? 'Warm-up before the first drill.' : view
+    ? `${view.drill?.title || (standaloneDrill ? 'Drill' : 'Practice')}: ${view.phase === 'review' ? 'Review elapsed set. Confirm completed work.' : view.phase === 'rest' ? (active.timer?.paused ? 'Rest paused.' : 'Rest started.') : view.phase === 'ready' ? (reviewOnly ? 'Ready to review this video.' : standaloneDrill && selfPaced ? 'Ready to start the drill.' : selfPaced ? 'Ready. Start the next drill when you are ready.' : 'Ready. Start the next set when you are ready.') : view.phase === 'complete' ? (reviewOnly ? 'All videos reviewed. Save your review.' : standaloneDrill ? 'Drill complete. Finish to save your work.' : selfPaced ? 'All drills practiced. Finish to save the session.' : 'All sets recorded. Finish to save the session.') : selfPaced ? 'Drill started.' : 'Set started.'}`
     : ''
 
   if (suspended) return accessPanel
   const practiceFinder = (
     <PracticeFinder
       onMix={() => openWorkspace('random')}
-      onBrowse={() => openWorkspace('drills')}
+      onBrowse={() => navigate('drills')}
       disabled={readOnly || starting}
     />
   )
@@ -713,6 +750,7 @@ function TrainingExperienceView({
                   saved={savedLibrary.practices}
                   history={progress.sessions}
                   onStart={begin}
+                  onStartDrill={startSingleDrill}
                   onAdapt={adaptPractice}
                   onNew={newPractice}
                   onImport={() => setDialog({ type: 'import-practice' })}
@@ -791,6 +829,24 @@ function TrainingExperienceView({
                 )}
               </>
             )}
+            {route === 'drills' && (
+              <section className="qt-view pb-workspace pb-workspace--drills">
+                <div className="pb-workspace-back">
+                  <Button variant="text" icon="back" onClick={() => navigate('today')}>My practices</Button>
+                </div>
+                <header className="pb-view-heading"><h1>Browse drills</h1></header>
+                <BuildPracticeView
+                  library={library}
+                  history={progress.sessions}
+                  activeSession={active}
+                  browseState={drillBrowser.browse}
+                  onBrowseChange={drillBrowser.setBrowse}
+                  onPreview={previewDrill}
+                  onStart={startSingleDrill}
+                  disabled={readOnly || starting}
+                />
+              </section>
+            )}
             {route === 'build' && (
               <div className={`qt-view pb-workspace pb-workspace--${workspace}`}>
                 <div className="pb-workspace-back">
@@ -817,6 +873,7 @@ function TrainingExperienceView({
                     saved={savedLibrary.practices}
                     history={progress.sessions}
                     onStart={begin}
+                    onStartDrill={startSingleDrill}
                     onAdapt={adaptPractice}
                     onNew={newPractice}
                     featured={practiceFinder}
@@ -893,19 +950,6 @@ function TrainingExperienceView({
                         Anyone with the link can open this practice. Your recorded work stays on this device.
                       </p>
                     </div>
-                  </>
-                )}
-                {workspace === 'drills' && (
-                  <>
-                    <header className="pb-view-heading"><h1>Browse drills</h1></header>
-                    <BuildPracticeView
-                      library={library}
-                      history={progress.sessions}
-                      activeSession={active}
-                      onPreview={previewDrill}
-                      onStart={startSingleDrill}
-                      disabled={readOnly || starting}
-                    />
                   </>
                 )}
                 {workspace === 'random' && (
@@ -1040,6 +1084,7 @@ function TrainingExperienceView({
             )}
             {route === 'practice' && (
               <PracticeView
+                standaloneDrill={standaloneDrill}
                 sessionId={active?.id}
                 setHandsFreeSession={controller.setHandsFreeSession}
                 onInterruptHandsFree={active && (() => controller.command('INTERRUPT_HANDS_FREE', {}, { sessionId: active.id }))}
@@ -1099,8 +1144,9 @@ function TrainingExperienceView({
                 onUndo={!readOnly && !recordPending && view?.canUndo ? () => send('UNDO') : undefined}
                 onFinish={!readOnly && active && !recordPending ? requestLeave : undefined}
                 onBack={() => {
+                  if (standaloneDrill) returnToDrills()
+                  else navigate('today')
                   setFinished(null)
-                  navigate('today')
                 }}
                 onRecordStopped={readOnly ? undefined : () => recordWork('DONE')}
                 onReviewUnfinished={readOnly ? undefined : () => send('STOP')}
@@ -1199,10 +1245,10 @@ function TrainingExperienceView({
                                   : dialog.type === 'delete-session'
                                     ? `Delete “${dialog.session.assignment.title}”?`
                                     : dialog.type === 'finish'
-                                      ? 'Leave practice?'
+                                      ? (standaloneDrill ? 'Leave drill?' : 'Leave practice?')
                                       : dialog.type === 'restore'
                                         ? 'Restore progress?'
-                                        : 'A practice is already open'
+                                        : (active?.origin === 'single-drill' ? 'A drill is already open' : 'A practice is already open')
           }
           onClose={() => setDialog(null)}
           actions={(close) =>
@@ -1226,9 +1272,9 @@ function TrainingExperienceView({
               </>
             ) : dialog.type === 'pick-drills' ? (
               <Button onClick={close}>Done · {countLabel(draft.drills.length, 'drill')} in practice</Button>
-            ) : dialog.type === 'drill' && route === 'build' && workspace === 'drills' ? (
+            ) : dialog.type === 'drill' && route === 'drills' ? (
               <Button icon="play" disabled={readOnly || starting} onClick={() => startSingleDrill(dialog.drill)}>
-                Start this drill
+                {isActiveStandaloneDrill(active, dialog.drill) ? 'Resume this drill' : 'Start this drill'}
               </Button>
             ) : dialog.type === 'drill' && dialog.returnTo ? (
               <Button variant="secondary" onClick={() => setDialog(dialog.returnTo)}>
@@ -1278,7 +1324,7 @@ function TrainingExperienceView({
                   {progress.resumeCheckpoint ? 'Discard resumed work' : 'Discard without saving'}
                 </Button>
                 <Button variant="secondary" disabled={removalPending} onClick={() => resumeFromExit(close)}>
-                  {reviewOnly ? 'Keep reviewing' : 'Resume practice'}
+                  {reviewOnly ? 'Keep reviewing' : standaloneDrill ? 'Resume drill' : 'Resume practice'}
                 </Button>
               </>
             ) : dialog.type === 'assignment' ? (
@@ -1287,7 +1333,7 @@ function TrainingExperienceView({
               </Button>
             ) : dialog.type === 'existing' ? (
               <Button icon="play" onClick={resumePractice}>
-                Resume open practice
+                {active?.origin === 'single-drill' ? 'Resume open drill' : 'Resume open practice'}
               </Button>
             ) : dialog.type === 'restore' ? (
               <>
@@ -1368,12 +1414,13 @@ function TrainingExperienceView({
               <div className="pb-history-practice-actions">
                 {dialog.session.status === 'partial' && (
                   <Button icon="forward" disabled={readOnly || starting} onClick={() => resumeSaved(dialog.session)}>
-                    Resume practice
+                    {dialog.session.origin === 'single-drill' ? 'Resume drill' : 'Resume practice'}
                   </Button>
                 )}
                 <Button variant={dialog.session.status === 'partial' ? 'text' : 'primary'}
-                  icon="play" disabled={readOnly || starting} onClick={() => begin(dialog.session.assignment, 'repeat')}>
-                  Practice again
+                  icon="play" disabled={readOnly || starting} onClick={() => dialog.session.origin === 'single-drill'
+                    ? startSingleDrill(dialog.session.assignment.drills[0]) : begin(dialog.session.assignment, 'repeat')}>
+                  {dialog.session.origin === 'single-drill' ? 'Do drill again' : 'Practice again'}
                 </Button>
                 <Button
                   variant="secondary"
@@ -1382,10 +1429,10 @@ function TrainingExperienceView({
                   disabled={readOnly}
                   onClick={() => starPractice(dialog.session.assignment)}
                 >
-                  {isStarred(dialog.session.assignment) ? 'Remove from My practices' : 'Save practice'}
+                  {isStarred(dialog.session.assignment) ? 'Remove from My practices' : dialog.session.origin === 'single-drill' ? 'Save as a practice' : 'Save practice'}
                 </Button>
                 <Button variant="text" icon="share" onClick={() => share(dialog.session.assignment)}>
-                  Share practice
+                  {dialog.session.origin === 'single-drill' ? 'Share as a practice' : 'Share practice'}
                 </Button>
               </div>
               <SessionDetail session={dialog.session} onDelete={readOnly ? undefined : requestDelete} />
@@ -1432,8 +1479,9 @@ function TrainingExperienceView({
           )}
           {dialog.type === 'existing' && (
             <p>
-              Resume or finish the existing practice before starting a new one. Its assignment snapshot and progress are
-              preserved.
+              {active?.origin === 'single-drill'
+                ? 'Resume your drill to finish it or save your progress before starting something else.'
+                : 'Resume or finish the existing practice before starting another.'}
             </p>
           )}
           {dialog.type === 'restore' && (

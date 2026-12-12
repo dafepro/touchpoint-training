@@ -41,11 +41,10 @@ export default function TodayView({
     !!activeSession &&
     activeSession.assignmentId === assignment?.id &&
     activeSession.assignmentRevision === assignment?.revision
+  const standaloneDrill = activeSession?.origin === 'single-drill'
   const reviewOnly = isVideoReview(assignment)
   const label = sameEdition
-    ? reviewOnly
-      ? 'Resume review'
-      : 'Resume practice'
+    ? standaloneDrill ? 'Resume drill' : reviewOnly ? 'Resume review' : 'Resume practice'
     : reviewOnly
       ? 'Start review'
       : 'Start practice'
@@ -62,7 +61,7 @@ export default function TodayView({
       ) : (
         <>
           {activeSession && !sameEdition && !preview && (
-            <Notice title="A practice is still in progress" action="Resume" onAction={onResume}>
+            <Notice title={standaloneDrill ? 'A drill is still in progress' : 'A practice is still in progress'} action={standaloneDrill ? 'Resume drill' : 'Resume'} onAction={onResume}>
               {activeSession.assignment?.title || 'Your current practice'}
             </Notice>
           )}

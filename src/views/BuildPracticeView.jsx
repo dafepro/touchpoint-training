@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { rankTrainingDrills } from '../domain/recommendations.js'
 import { SKILL_REGISTRY } from '../domain/metadata.js'
 import { Button, EmptyState, countLabel } from '../components/ui.jsx'
 import Dialog from '../components/Dialog.jsx'
 import Icon from '../components/Icon.jsx'
 import { hasDemonstration, orderDrillsByVideo } from '../domain/drill-library.js'
-import { isDrillSelected, drillSelectionKey, toggleDrillSelection, drillSetup, drillMatchesSearch, skillLabel } from '../domain/drill-selection.js'
+import { isActiveStandaloneDrill, isDrillSelected, drillSelectionKey, toggleDrillSelection, drillSetup, drillMatchesSearch, skillLabel } from '../domain/drill-selection.js'
 
 const quickSkills = ['futbol:agility', 'futbol:passing', 'futbol:ball-control']
 const sortedSkills = Object.keys(SKILL_REGISTRY).sort((a, b) => skillLabel(a).localeCompare(skillLabel(b)))
@@ -20,7 +20,7 @@ export default function BuildPracticeView({ draft = emptyDraft, onChange, librar
   const rankingDraft = useRef(draft.drills)
   const field = name => value => {
     if (['focus', 'setting', 'strategy', 'videoOrder'].includes(name)) rankingDraft.current = draft.drills
-    setBrowse(current => ({ ...current, [name]: typeof value === 'function' ? value(current[name]) : value }))
+    setBrowse(current => ({ ...current, limit: 12, [name]: value }))
   }
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [announcement, setAnnouncement] = useState('')
@@ -30,7 +30,6 @@ export default function BuildPracticeView({ draft = emptyDraft, onChange, librar
     now: Date.now(), history, activeSession, strategy, plannedDrills: rankingDraft.current,
     requiredTags: focus ? [focus] : [], context: setting ? { setting } : {}
   }).filter(({ drill }) => (!playableOnly || drill.mode !== 'watch') && drillMatchesSearch(drill, search)), videoOnly ? 'only' : videoOrder), [videoOrder, videoOnly, library, history, activeSession, strategy, focus, setting, search, playableOnly])
-  useEffect(() => field('limit')(12), [search, focus, setting, strategy, videoOrder, videoOnly])
   const reset = (clearSearch = false) => {
     rankingDraft.current = draft.drills
     setBrowse(current => ({
@@ -83,6 +82,7 @@ export default function BuildPracticeView({ draft = emptyDraft, onChange, librar
         </label>
       </div>
       <div className="qt-selection-rows">{suggestions.slice(0, limit).map(({ candidateId, drill }, index) => {
+        const resuming = onStart && isActiveStandaloneDrill(activeSession, drill)
         const selectedDrill = draft.drills.find(item => drillSelectionKey(item) === drillSelectionKey(drill))
         const selected = !!selectedDrill, video = hasDemonstration(drill), shown = selectedDrill || drill
         return (
@@ -99,8 +99,9 @@ export default function BuildPracticeView({ draft = emptyDraft, onChange, librar
             </button>
             {onStart ? (
               <button className="pb-start-library-drill" type="button" disabled={disabled}
-                aria-label={`Start ${drill.title}`} onClick={() => onStart(drill)}>
-                Start <Icon name="arrow" size={14}/>
+                id={`library-run-${drill.id}`} data-drill-row={drill.id}
+                aria-label={`${resuming ? 'Resume' : 'Start'} ${drill.title}`} onClick={() => onStart(drill)}>
+                {resuming ? 'Resume' : 'Start'} <Icon name="arrow" size={14}/>
               </button>
             ) : (
               <button type="button" className="qt-select-drill" disabled={disabled || (!onSelect && !selected && draft.drills.length >= 100)}

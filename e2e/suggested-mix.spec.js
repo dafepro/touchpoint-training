@@ -2,8 +2,6 @@ import { test, expect, catalog, firstTitle, repsTitle, noHorizontalOverflow } fr
 
 async function openMix(page) {
   await page.getByRole('button', { name: 'Find a practice', exact: true }).click()
-  await page.getByRole('dialog', { name: 'Find a practice' })
-    .getByRole('button', { name: 'Surprise me', exact: true }).click()
   const proposal = page.getByRole('region', { name: 'Random practice proposal' })
   await expect(proposal.getByRole('button', { name: 'Start this practice', exact: true })).toBeEnabled()
   await expect(page.getByRole('dialog', { name: 'Choose focus' })).toHaveCount(0)

@@ -97,7 +97,7 @@ test('a first visit can start or open the playbook while coach sign-in stays on 
     await expect(button('Create practice')).toBeInViewport()
     const find = button('Find a practice')
     if (fresh.viewportSize().height >= 740) {
-      for (const action of [button('Start practice'), find]) {
+      for (const action of [button('Start practice'), button('Do one drill')]) {
         await expect(action).toBeInViewport({ ratio: 1 })
         await expect.poll(() => action.evaluate(element => {
           const { x, y, width, height } = element.getBoundingClientRect()
@@ -108,10 +108,9 @@ test('a first visit can start or open the playbook while coach sign-in stays on 
       }
     }
     await find.press('Enter')
-    const choices = fresh.getByRole('dialog', { name: 'Find a practice', exact: true })
-    await choices.getByRole('button', { name: 'Close dialog', exact: true }).click()
-    await expect(choices).toHaveCount(0)
-    await expect(find).toBeFocused()
+    await expect(fresh.getByRole('region', { name: 'Random practice proposal' })).toBeVisible()
+    await button('Back').press('Enter')
+    await expect(find).toBeVisible()
     await expect(button('Start practice')).toBeEnabled()
     await expect(fresh.getByRole('link', { name: /sign in|reconnect/i })).toHaveCount(0)
     await button('Coach assignments').click()
@@ -147,13 +146,12 @@ test('resume wins over a new assignment and an established connection can recove
   await expect(resume).toHaveClass(/qt-button--primary/)
   await expect(find).not.toHaveClass(/qt-button--primary/)
   await expect(button('Accept assignment')).toHaveCount(0)
-  await find.click()
-  await button('Browse drills').click()
+  await button('Do one drill').click()
   await button('Start Synthetic agility steps').click()
   const guard = page.getByRole('dialog').filter({ has: button('Resume open practice') })
   await expect(guard).toBeVisible()
   await guard.getByRole('button', { name: 'Close dialog', exact: true }).click()
-  await button('Back').click()
+  await button('My practices').click()
   await expect(page.getByRole('article', { name: 'Practice in progress' })).toContainText(catalog.assignments[0].title)
   await button('Coach assignments · 1').click()
   await expect(button('Accept assignment')).toBeVisible()

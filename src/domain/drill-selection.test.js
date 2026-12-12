@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { toggleDrillSelection, isDrillSelected, compactTarget, practiceSummary, durationLabel } from './drill-selection.js'
+import { toggleDrillSelection, isDrillSelected, isActiveStandaloneDrill, compactTarget, practiceSummary, durationLabel } from './drill-selection.js'
 import { changePrescription } from './practice-builder.js'
 const drill = {
   id: 'source',
@@ -20,6 +20,15 @@ describe('drill selection', () => {
     expect(selected.drills[0].id).toBe('instance')
     selected.drills[0].metadata.tags.push('custom')
     expect(drill.metadata.tags).toEqual(['futbol:passing'])
+  })
+  it('resumes the same standalone prescription even when its occurrence ID changes', () => {
+    const timed = { ...drill, mode: 'time', durationSec: 20, restSec: 30, sets: 2 }
+    const session = { origin: 'single-drill', status: 'active', assignment: { drills: [timed] } }
+    expect(isActiveStandaloneDrill(session, { ...timed, id: 'copy' })).toBe(true)
+    for (const change of [{ sets: 3 }, { side: 'each' }, { durationSec: 30 }, { restSec: 10 }]) {
+      expect(isActiveStandaloneDrill(session, { ...timed, ...change })).toBe(false)
+    }
+    expect(isActiveStandaloneDrill({ ...session, origin: 'featured' }, timed)).toBe(false)
   })
   it('recognizes a selected drill after its ID, time, sets, and feet have changed', () => {
     const draft = toggleDrillSelection(empty(), drill, () => 'instance')

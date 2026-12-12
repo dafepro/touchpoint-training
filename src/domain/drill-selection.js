@@ -3,6 +3,19 @@ import { hasDemonstration } from './drill-library.js'
 
 // Prescriptions and instance IDs can change while the underlying drill stays the same.
 export const drillSelectionKey = (drill) => JSON.stringify([drill.media.id, drill.title, drill.instructions])
+// Standalone playback, unlike adding a drill to a plan, must match the target
+// and the demonstrated excerpt as well as the underlying movement.
+export function drillPrescriptionKey(drill) {
+  return JSON.stringify([
+    drillSelectionKey(drill), drill.mode, drill.sets, drill.side, drill.reps, drill.durationSec, drill.restSec,
+    drill.media.clipStartSec, drill.media.clipEndSec
+  ])
+}
+export function isActiveStandaloneDrill(session, drill) {
+  return session?.origin === 'single-drill' && session.status === 'active' &&
+    drillPrescriptionKey(session.assignment.drills[0]) === drillPrescriptionKey(drill)
+}
+
 export const isDrillSelected = (draft, drill) =>
   draft.drills.some((item) => drillSelectionKey(item) === drillSelectionKey(drill))
 export function toggleDrillSelection(draft, drill, makeId = () => `drill-${crypto.randomUUID()}`) {

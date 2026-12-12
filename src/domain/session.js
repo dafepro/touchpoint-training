@@ -5,7 +5,7 @@ import { prescribedCooldown, prescribedWarmup } from './practice-timing.js'
 const OBSERVED_GAP_MS = 2500
 export const sessionOrigins = Object.freeze({
   featured: 'Featured', assigned: 'Assigned', personal: 'Self-made', saved: 'Playbook',
-  shared: 'Shared link', random: 'Surprise me', repeat: 'Repeat'
+  shared: 'Shared link', random: 'Surprise me', repeat: 'Repeat', 'single-drill': 'Single drill'
 })
 const phases = ['warmup', 'ready', 'working', 'review', 'rest', 'cooldown', 'complete']
 const at = (value) => {
