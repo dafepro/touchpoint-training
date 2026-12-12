@@ -1,5 +1,5 @@
 import CoachReviewDesk from '../components/CoachReviewDesk.jsx'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button, countLabel, Notice } from '../components/ui.jsx'
 import Icon from '../components/Icon.jsx'
 import Disclosure from '../components/Disclosure.jsx'
@@ -308,7 +308,7 @@ export default function CoachView() {
     [error, setError] = useState(''),
     [signIn, setSignIn] = useState(false),
     [sending, setSending] = useState(false),
-    [accepted, setAccepted] = useState(false)
+    [submissionCount, setSubmissionCount] = useState(0)
   const [retrying, setRetrying] = useState(null)
   const [reviewId, setReviewId] = useState(null)
   const requestId = useRef(draft?.id || crypto.randomUUID()),
@@ -371,7 +371,15 @@ export default function CoachView() {
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [accepted])
+  }, [submissionCount])
+  useLayoutEffect(() => {
+    if (!submissionCount || !heading.current) return
+    heading.current.focus({ preventScroll: true })
+    heading.current.scrollIntoView({
+      block: 'start',
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+    })
+  }, [submissionCount])
   useEffect(() => {
     try {
       if (brief || recipients.length || recipientDraft.address || recipientDraft.name)
@@ -429,17 +437,7 @@ export default function CoachView() {
       setRecipientDraft(emptyRecipient())
       requestId.current = crypto.randomUUID()
       setComposerOpen(false)
-      setAccepted((value) => !value)
-      requestAnimationFrame(async () => {
-        const reveal = document.getElementById('coach-composer')
-        await Promise.allSettled((reveal?.getAnimations() || []).map((animation) => animation.finished))
-        if (!live.current) return
-        heading.current?.focus({ preventScroll: true })
-        heading.current?.scrollIntoView({
-          block: 'start',
-          behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
-        })
-      })
+      setSubmissionCount((count) => count + 1)
     } catch (failure) {
       if (live.current) {
         setError(failure.message)

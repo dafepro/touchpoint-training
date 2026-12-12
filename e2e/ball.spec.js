@@ -3,6 +3,9 @@ import { BALL_RADIUS } from '../src/domain/ball-game.js'
 
 test('contact launches the home ball, pull shows force, and a shot scores', async ({ page }, testInfo) => {
   const homeBall = page.getByRole('button', { name: 'Play soccer ball game' })
+  const now = Date.now()
+  await page.clock.install({ time: now })
+  await page.clock.pauseAt(now + 60_000)
   const home = await homeBall.boundingBox()
   await homeBall.click()
   const overlay = page.getByRole('dialog', { name: 'Soccer game' })
@@ -15,18 +18,18 @@ test('contact launches the home ball, pull shows force, and a shot scores', asyn
   expect(bounds.width).toBe(page.viewportSize().width)
   expect(bounds.height).toBe(page.viewportSize().height)
   const ball = page.getByRole('button', { name: 'Soccer ball: tap to nudge, pull to aim and kick' })
+  // Measure the initial frame before the opening nudge moves the ball.
+  const launch = await ball.boundingBox()
+  expect(launch.x + launch.width / 2).toBeCloseTo(home.x + home.width / 2, 0)
+  expect(launch.y + launch.height / 2).toBeCloseTo(home.y + home.height / 2, 0)
+  await page.clock.runFor(480)
   const box = await ball.boundingBox()
-  const x = box.x + box.width / 2,
-    y = box.y + box.height / 2
-  await page.mouse.move(x, y)
+  const cx = box.x + box.width / 2,
+    cy = box.y + box.height / 2
+  expect(Math.hypot(cx - home.x - home.width / 2, cy - home.y - home.height / 2)).toBeGreaterThan(BALL_RADIUS)
+  await page.mouse.move(cx, cy)
   await page.mouse.down()
-  // Launch stays near the source rather than teleporting to the field center.
-  expect(Math.hypot(x - home.x - home.width / 2, y - home.y - home.height / 2)).toBeLessThan(180)
-  // Aim using the caught ball, not its position before pointer-down. Target
-  // the goal mouth crossing line (one ball radius from the screen edge).
-  const caught = await ball.boundingBox()
-  const cx = caught.x + caught.width / 2,
-    cy = caught.y + caught.height / 2
+  // Aim at the goal mouth crossing line, one ball radius from the screen edge.
   const dx = bounds.width / 2 - cx,
     dy = BALL_RADIUS - cy
   const length = Math.hypot(dx, dy)
@@ -38,6 +41,7 @@ test('contact launches the home ball, pull shows force, and a shot scores', asyn
   expect(await arrow.evaluate((e) => parseFloat(e.style.width))).toBeGreaterThan(short)
   await page.screenshot({ path: testInfo.outputPath('kick-arrow-and-nets.png') })
   await page.mouse.up()
+  await page.clock.resume()
   await expect(page.locator('.pb-night-goal--blue strong')).toHaveText('1')
   await expect(overlay).toBeVisible()
   await ball.click()
