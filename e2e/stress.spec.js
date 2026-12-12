@@ -136,7 +136,7 @@ async function enterRepBoundary(page) {
   await expectDockReachable(page)
 }
 async function reachTimerBoundary(page) {
-  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  await page.getByRole('button', { name: 'Log 10000 reps & continue', exact: true }).click()
   for (let index = 1; index < 11; index++) {
     await expect(
       page.getByRole('heading', { name: stressCatalog.assignments[0].drills[index].title, exact: true })

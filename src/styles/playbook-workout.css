@@ -83,15 +83,27 @@
   border-color: #697367;
   touch-action: manipulation;
 }
-.qt-workout-controls[data-layout="playbook"][data-reps] .qt-control-next:not(:disabled) {
+.qt-workout-controls[data-layout="playbook"][data-recording] .qt-control-row {
+  grid-template-columns: clamp(48px, 10vw, 64px) minmax(0, 1fr) minmax(132px, 44%);
+}
+.qt-workout-controls[data-layout="playbook"][data-recording] .qt-control-next {
   flex-direction: row;
   align-items: center;
-  gap: 5px;
+  gap: 7px;
+  padding-inline: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.qt-workout-controls[data-layout="playbook"][data-recording] .qt-control-next:not(:disabled):not([data-partial]) {
   background: #d0f878;
   color: #202820;
-  font-size: 16px;
-  font-weight: 700;
 }
+.qt-log-label { display: grid; gap: 2px; text-align: start; }
+.qt-log-label b {
+  font-size: 16px;
+  line-height: 1.15;
+}
+.qt-log-label small { font-size: 12px; line-height: 1.15; font-weight: 600; }
+.qt-control-next > svg { flex-shrink: 0; }
 .qt-workout-controls[data-layout="playbook"]:not([data-field]) .qt-control-context {
   background: var(--qt-surface-2);
   color: var(--qt-muted);

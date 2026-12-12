@@ -13,7 +13,7 @@ for (const path of ['Back to Home', 'Save and leave to Recent']) {
     await button('Start practice').click()
     await button('Next drill').click()
     await button('Start set').click()
-    await button('Done').click()
+    await button('Log 15 reps & rest').click()
     await button('Start set 2').click()
     await count.fill('8')
     if (path === 'Back to Home') {
@@ -51,7 +51,7 @@ for (const path of ['Back to Home', 'Save and leave to Recent']) {
     await expect(page.getByRole('heading', { name: repsTitle, exact: true })).toBeVisible()
     await expect(count).toHaveValue('8')
     await count.fill('15')
-    await button('Done').click()
+    await button('Log 15 reps & finish').click()
     await expect(page.getByRole('heading', { name: 'Practice complete', exact: true })).toBeVisible()
     await button('View history').click()
     const sessions = page.getByRole('region', { name: 'Session history' }).locator('.qt-history-row')

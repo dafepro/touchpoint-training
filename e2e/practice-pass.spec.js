@@ -147,7 +147,7 @@ test('a completed practice can be recovered, starred and shared directly from hi
   await page.getByRole('button', { name: 'Start practice', exact: true }).click()
   await page.getByRole('button', { name: 'Next drill', exact: true }).click()
   await page.getByRole('button', { name: 'Start set', exact: true }).click()
-  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  await page.getByRole('button', { name: 'Log 3 reps & finish', exact: true }).click()
   await page.getByRole('button', { name: 'View history', exact: true }).click()
   const history = page.getByRole('region', { name: 'Session history', exact: true })
   await history.getByRole('button', { name: new RegExp(assignedTitle) }).click()

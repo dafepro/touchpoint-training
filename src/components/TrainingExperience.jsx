@@ -89,9 +89,14 @@ function TrainingExperienceView({
   const receiptId = route === 'practice' && !active && typeof window !== 'undefined' && window.history.state?.finishedDrill
   const finished = recentFinish || (receiptId ? progress.sessions.find(item => item.id === receiptId && item.origin === 'single-drill') : null)
   const [finishingSession, setFinishingSession] = useState(null)
-  const [actualDraft, setActual] = useState(null)
+  const [actualDraft, setActualDraft] = useState(null)
   const currentRow = view?.currentRow
-  const actual = actualDraft ?? currentRow?.actual ?? (currentRow?.mode === 'reps' ? currentRow.target : 0)
+  const inputKey = JSON.stringify([active?.id, currentRow?.id, view?.phase])
+  const suggestedActual = view?.phase === 'review'
+    ? Math.floor(Math.max(currentRow?.actual || 0, Math.min(currentRow?.target || 0, view.elapsedSec)))
+    : currentRow?.actual ?? (currentRow?.mode === 'reps' ? currentRow.target : 0)
+  const actual = view?.observedExpiry ? currentRow.target
+    : actualDraft?.key === inputKey ? actualDraft.value : suggestedActual
   const [removalPending, setRemovalPending] = useState(false)
   const [removalError, setRemovalError] = useState('')
   const [message, setMessage] = useState('')
@@ -455,15 +460,8 @@ function TrainingExperienceView({
     } else navigate('drills', keepMessage)
   }
   useEffect(() => {
-    if (!view?.currentRow) return
-    const offered =
-      view.phase === 'review'
-        ? Math.max(view.currentRow.actual || 0, Math.min(view.currentRow.target, Math.floor(view.elapsedSec)))
-        : view.currentRow.mode === 'reps'
-          ? null
-          : view.currentRow.target
-    setActual(offered)
-  }, [view?.currentRow?.id, view?.phase])
+    setActualDraft(draft => draft?.key === inputKey ? draft : null)
+  }, [inputKey])
 
   const begin = async (assignment, origin = 'personal', coachAssignmentId) => {
     if (readOnly || starting) return
@@ -564,7 +562,7 @@ function TrainingExperienceView({
     if (!active) return
     if (view?.phase === 'working') {
       if (view.drill?.mode === 'practice' && !view.practicePaused) await send('PAUSE_PRACTICE')
-      else if (view.drill?.mode === 'time') await send('STOP')
+      else if (view.drill?.mode === 'time') await send('STOP', { expectedPhase: 'working' })
     } else if (view?.phase === 'warmup' && active.warmup.startedAt !== null) await send('PAUSE_WARMUP')
     else if (view?.phase === 'cooldown' && active.cooldown.startedAt !== null) await send('PAUSE_COOLDOWN')
     else if (view?.phase === 'rest' && !active.timer?.paused) await send('PAUSE_REST')
@@ -681,14 +679,14 @@ function TrainingExperienceView({
       !Number.isFinite(Number(actual)) ||
       Number(actual) < 0 ||
       Number(actual) > (view?.phase === 'review' ? 86400 : 10000) ||
-      (view?.currentRow?.mode === 'reps' && !Number.isInteger(Number(actual))))
+      !Number.isInteger(Number(actual)))
   const selectDrill = (drillId) => {
     if (readOnly || recording.current || finishingSession || (disabledActual && view?.currentRow?.mode === 'reps'))
       return
     void recordWork('SELECT_DRILL', { drillId })
   }
   const phaseAnnouncement = route !== 'practice' ? '' : view?.phase === 'cooldown' ? 'All sets recorded. Cooldown is next.' : view?.phase === 'warmup' ? 'Warm-up before the first drill.' : view
-    ? `${view.drill?.title || (standaloneDrill ? 'Drill' : 'Practice')}: ${view.phase === 'review' ? 'Review elapsed set. Confirm completed work.' : view.phase === 'rest' ? (active.timer?.paused ? 'Rest paused.' : 'Rest started.') : view.phase === 'ready' ? (reviewOnly ? 'Ready to review this video.' : standaloneDrill && selfPaced ? 'Ready to start the drill.' : selfPaced ? 'Ready. Start the next drill when you are ready.' : 'Ready. Start the next set when you are ready.') : view.phase === 'complete' ? (reviewOnly ? 'All videos reviewed. Save your review.' : standaloneDrill ? 'Drill complete. Finish to save your work.' : selfPaced ? 'All drills practiced. Finish to save the session.' : 'All sets recorded. Finish to save the session.') : selfPaced ? 'Drill started.' : 'Set started.'}`
+    ? `${view.drill?.title || (standaloneDrill ? 'Drill' : 'Practice')}: ${view.phase === 'review' ? (view.observedExpiry ? 'Timer finished. Ready to log this set.' : 'Timer interrupted. Check the seconds you worked.') : view.phase === 'rest' ? (active.timer?.paused ? 'Rest paused.' : 'Rest started.') : view.phase === 'ready' ? (reviewOnly ? 'Ready to review this video.' : standaloneDrill && selfPaced ? 'Ready to start the drill.' : selfPaced ? 'Ready. Start the next drill when you are ready.' : 'Ready. Start the next set when you are ready.') : view.phase === 'complete' ? (reviewOnly ? 'All videos reviewed. Save your review.' : standaloneDrill ? 'Drill complete. Finish to save your work.' : selfPaced ? 'All drills practiced. Finish to save the session.' : 'All sets recorded. Finish to save the session.') : selfPaced ? 'Drill started.' : 'Set started.'}`
     : ''
 
   if (suspended) return accessPanel
@@ -1141,6 +1139,8 @@ function TrainingExperienceView({
                 sets={drillRows}
                 currentSetIndex={currentSetIndex}
                 phase={visualView?.phase}
+                observedExpiry={visualView?.observedExpiry}
+                recordDestination={visualView?.recordDestination}
                 practiceSeconds={visualView?.practiceSeconds || 0}
                 practicePaused={visualView?.practicePaused}
                 onTogglePracticePause={
@@ -1160,7 +1160,7 @@ function TrainingExperienceView({
                 onPauseRest={readOnly ? undefined : () => send('PAUSE_REST')}
                 onResumeRest={readOnly ? undefined : () => send('RESUME_REST')}
                 onAdjustRest={readOnly ? undefined : (deltaSec) => send('ADJUST_REST', { deltaSec })}
-                onStop={!readOnly && view?.phase === 'working' ? () => send('STOP') : undefined}
+                onStop={!readOnly && view?.phase === 'working' ? () => send('STOP', { expectedPhase: 'working' }) : undefined}
                 onUndo={!readOnly && !recordPending && view?.canUndo ? () => send('UNDO') : undefined}
                 onFinish={!readOnly && active && !recordPending ? requestLeave : undefined}
                 onBack={() => {
@@ -1169,15 +1169,20 @@ function TrainingExperienceView({
                   setFinished(null)
                 }}
                 onRecordStopped={readOnly ? undefined : () => recordWork('DONE')}
-                onReviewUnfinished={readOnly ? undefined : () => send('STOP')}
+                onReviewUnfinished={readOnly ? undefined : () => send('STOP', { expectedPhase: 'review' })}
                 actualValue={actual}
                 onActualChange={readOnly || recordPending || finishingSession ? undefined : (value, delta) => {
                   if (view?.phase === 'working' && drill?.mode === 'reps' && delta != null) {
-                    setActual(null)
+                    // Reflect every tap on the button immediately. The same deltas are
+                    // serialized with recording, even when IndexedDB is still saving.
+                    setActualDraft(draft => {
+                      const count = Number(draft?.key === inputKey ? draft.value : suggestedActual)
+                      return { key: inputKey, value: Math.min(10000, Math.max(0, count + delta)) }
+                    })
                     void send('COUNT_REPS', { delta })
                     return
                   }
-                  setActual(value)
+                  setActualDraft({ key: inputKey, value })
                   const reps = Number(value)
                   if (view?.phase === 'working' && drill?.mode === 'reps' && value !== '' &&
                       Number.isInteger(reps) && reps >= 0 && reps <= 10000)

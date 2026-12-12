@@ -15,8 +15,28 @@ const at = (value) => {
 const current = (session) => session.rows.find((row) => row.id === session.currentRowId)
 const drillFor = (session, row) => session.assignment.drills.find((drill) => drill.id === row?.drillId)
 const elapsed = (timer, now) => Math.max(0, timer.elapsedBefore + (now - timer.startedAt) / 1000)
-const observedElapsed = (timer, now) =>
-  Math.min(86400, elapsed(timer, timer.observed && now - timer.observedAt <= OBSERVED_GAP_MS ? now : timer.observedAt))
+function observedElapsed(timer, now) {
+  if (timer.observedExpiry) return timer.target
+  if (timer.interruptedElapsed != null) return timer.interruptedElapsed
+  const observedAt = timer.observed && now - timer.observedAt <= OBSERVED_GAP_MS ? now : timer.observedAt
+  return Math.min(86400, elapsed(timer, observedAt))
+}
+// Older reviews may have saved time on the wall clock, including hours spent
+// outside the app. Offer only work supported by the last observation.
+export function timeForReview(session) {
+  if (session.continuation?.phase === 'review')
+    return Math.min(session.continuation.elapsedSec, current(session)?.actual ?? 0)
+  const timer = session.timer
+  return Math.min(timer.reviewElapsed ?? 86400, observedElapsed(timer, timer.observedAt))
+}
+const timingInterrupted = (timer, now) =>
+  timer.interruptedElapsed != null || !timer.observed || now - timer.observedAt > OBSERVED_GAP_MS
+function reviewInterruptedTime(session, now) {
+  const timer = session.timer
+  timer.reviewElapsed = observedElapsed(timer, now)
+  timer.observed = false
+  session.phase = 'review'
+}
 const practiceElapsed = (timer, now) =>
   Math.min(86400, timer.elapsedBefore + (timer.paused ? 0 : Math.max(0, now - timer.startedAt) / 1000))
 const intervalElapsed = (interval, now) => Math.min(interval.durationSec ?? 86400,
@@ -125,16 +145,16 @@ export function resumeSavedSession(saved, now) {
     startTimedRow(session, row, now)
     session.phase = 'review'
     session.timer.observed = false
-    session.timer.reviewElapsed = checkpoint.elapsedSec
+    session.timer.reviewElapsed = timeForReview(saved)
+    if (checkpoint.observedExpiry) session.timer.observedExpiry = true
     return session
   }
   return reduceSession(session, { type: 'START', id: crypto.randomUUID(), sessionId: session.id, rowId: row.id, now })
 }
-function advance(session, row) {
-  const next = nextUnfinished(session, row)
-  session.currentRowId = next?.id || null
-  session.phase = next ? 'ready' : 'complete'
-  session.timer = null
+function recordDestination(drill, next, cooldown) {
+  if (!next) return cooldown ? 'cooldown' : 'finish'
+  if (drill.restSec > 0) return 'rest'
+  return next.drillId === drill.id ? 'next-set' : 'next-drill'
 }
 function record(session, row, actual, now) {
   const before = clone(row)
@@ -144,15 +164,18 @@ function record(session, row, actual, now) {
   row.prescriptionMet = ['watch', 'practice'].includes(row.mode) || actual >= row.target
   session.lastCompletion = { rowId: row.id, before }
   session.lastActionAt = now
-  const restSec = drillFor(session, row).restSec
-  advance(session, row)
-  if (!session.currentRowId) {
-    const cooldown = prescribedCooldown(session.assignment)
-    if (cooldown) {
-      session.phase = 'cooldown'
-      session.cooldown = { ...cooldown, elapsedSec: 0, startedAt: null, begun: false }
-    }
-  } else if (restSec > 0) {
+  const next = nextUnfinished(session, row)
+  const drill = drillFor(session, row)
+  const cooldown = !next && prescribedCooldown(session.assignment)
+  const destination = recordDestination(drill, next, cooldown)
+  session.currentRowId = next?.id || null
+  session.timer = null
+  session.phase = next ? 'ready' : 'complete'
+  if (destination === 'cooldown') {
+    session.phase = 'cooldown'
+    session.cooldown = { ...cooldown, elapsedSec: 0, startedAt: null, begun: false }
+  } else if (destination === 'rest') {
+    const restSec = drill.restSec
     session.phase = 'rest'
     session.timer = {
       kind: 'rest',
@@ -185,10 +208,8 @@ function startTimedRow(session, row, now) {
 function tickHandsFree(session, row, now, armedAt) {
   const timer = session.timer
   if (timer.kind === 'work') {
-    if (!timer.observed || timer.interruptedElapsed != null || now - timer.observedAt > OBSERVED_GAP_MS) {
-      timer.reviewElapsed = timer.interruptedElapsed ?? observedElapsed(timer, now)
-      timer.observed = false
-      session.phase = 'review'
+    if (timingInterrupted(timer, now)) {
+      reviewInterruptedTime(session, now)
       return
     }
     if (now < timer.deadline) {
@@ -229,12 +250,14 @@ function reconcile(session, now, foreground) {
   if (!foreground || !timer.observed || now - timer.observedAt > OBSERVED_GAP_MS)
     timer.interruptedElapsed ??= Math.min(86400, elapsed(timer, timer.observedAt))
   if (now >= timer.deadline) {
-    // Visibility (including a wake lock) is not evidence of completed work.
+    // A continuous countdown can offer the prescribed time in one tap.
+    // Recording still waits for the player unless hands-free mode is armed.
     session.phase = 'review'
-    timer.reviewElapsed = Math.min(
-      foreground && timer.observed && now - timer.observedAt <= OBSERVED_GAP_MS ? timer.target : 86400,
-      elapsed(timer, now)
-    )
+    if (timer.interruptedElapsed == null) {
+      timer.observedExpiry = true
+      timer.observedAt = timer.deadline
+    }
+    timer.reviewElapsed = timer.interruptedElapsed ?? timer.target
     timer.observed = false
   } else if (foreground && timer.observed) {
     timer.observedAt = now
@@ -358,14 +381,12 @@ export function reduceSession(original, command) {
       if (session.phase === 'ready' && row?.mode === 'time' && row.status === 'stopped') {
         // Pausing checkpoints observed work. Finishing while paused records
         // exactly that checkpoint, never the target or time spent deciding.
-        record(session, row, row.actual || 0, now)
+        record(session, row, Math.floor(row.actual || 0), now)
         break
       }
       if (session.phase !== 'working') return original
-      if (row.mode === 'time' && (!work.observed || now - work.observedAt > OBSERVED_GAP_MS)) {
-        session.phase = 'review'
-        work.reviewElapsed = Math.min(86400, elapsed(work, now))
-        work.observed = false
+      if (work && timingInterrupted(work, now)) {
+        reviewInterruptedTime(session, now)
         break
       }
       if (row.mode === 'practice') {
@@ -376,7 +397,7 @@ export function reduceSession(original, command) {
       {
         // Rep edits and Done share the command queue. Resolve the amount here
         // so a tap on Done includes the last adjustment even before a repaint.
-        const actual = command.actual ?? (work ? elapsed(work, now) : row.actual ?? row.target)
+        const actual = command.actual ?? (work ? Math.floor(Math.min(elapsed(work, now), row.target)) : row.actual ?? row.target)
         quantity(actual, 'Actual work', row.mode === 'reps' ? 10000 : 86400)
         if (row.mode === 'reps' && !Number.isInteger(actual)) throw new Error('Actual repetitions must be whole')
         record(session, row, actual, now)
@@ -399,7 +420,16 @@ export function reduceSession(original, command) {
       break
     }
     case 'STOP':
+      if (command.expectedPhase && command.expectedPhase !== session.phase) return original
       if (session.phase !== 'working' && session.phase !== 'review') return original
+      if (work && session.phase === 'working' && timingInterrupted(work, now)) {
+        reviewInterruptedTime(session, now)
+        break
+      }
+      if (work && session.phase === 'working' && now >= work.deadline) {
+        reconcile(session, now, true)
+        break
+      }
       checkpointPractice(session, now)
       if (work) row.actual = observedElapsed(work, now)
       row.status = 'stopped'
@@ -487,7 +517,7 @@ export function reduceSession(original, command) {
       changed = !!original.timer
       break
     case 'BACKGROUND':
-      if (!work) return original
+      if (!work || session.phase === 'review') return original
       if (work.observed && now - work.observedAt <= OBSERVED_GAP_MS) work.observedAt = now
       work.observed = false
       work.interruptedElapsed ??= Math.min(86400, elapsed(work, work.observedAt))
@@ -553,7 +583,8 @@ export function reduceSession(original, command) {
           const remainingSec = timer.paused ? timer.remainingSec : Math.max(0, (timer.deadline - now) / 1000)
           if (remainingSec > 0) session.continuation = { phase: 'rest', ownerRowId: timer.ownerRowId, remainingSec }
         } else if (session.phase === 'review') {
-          session.continuation = { phase: 'review', elapsedSec: work.reviewElapsed ?? observedElapsed(work, now) }
+          session.continuation = { phase: 'review', elapsedSec: timeForReview(session),
+            ...(work.observedExpiry && { observedExpiry: true }) }
         }
       }
       delete session.warmup
@@ -612,6 +643,9 @@ export function getSessionView(session, now) {
   return {
     drill,
     nextDrill: nextRow && drillFor(session, nextRow),
+    recordDestination: row && ['working', 'ready', 'review'].includes(session.phase)
+      ? recordDestination(drill, nextRow, !nextRow && prescribedCooldown(session.assignment)) : null,
+    observedExpiry: session.phase === 'review' && timer?.observedExpiry === true,
     currentRow: row || null,
     cooldown: session.cooldown ? { ...session.cooldown, elapsedSec: intervalElapsed(session.cooldown, now) } : null,
     warmup: session.warmup ? { ...session.warmup, elapsedSec: intervalElapsed(session.warmup, now) } : null,
@@ -622,7 +656,7 @@ export function getSessionView(session, now) {
     elapsedSec:
       timer?.kind === 'work'
         ? session.phase === 'review'
-          ? (timer.reviewElapsed ?? observedElapsed(timer, now))
+          ? timeForReview(session)
           : elapsed(timer, now)
         : (row?.actual ?? 0),
     progress: {
@@ -709,6 +743,9 @@ export function validateSession(session) {
         quantity(saved.elapsedSec, 'Saved review time', 86400)
       }
     }
+    if (saved.observedExpiry !== undefined && (saved.observedExpiry !== true || saved.phase !== 'review' ||
+        saved.elapsedSec !== selected?.target || selected.actual !== selected.target))
+      throw new Error('Invalid saved timer expiry')
   }
   if (session.handledWarmupCue !== undefined && (typeof session.handledWarmupCue !== 'string' || session.handledWarmupCue.length > 2000))
     throw new Error('Invalid warm-up cue')
@@ -831,6 +868,10 @@ export function validateSession(session) {
       quantity(timer.elapsedBefore, 'Elapsed checkpoint')
       if (timer.reviewElapsed != null) quantity(timer.reviewElapsed, 'Review elapsed checkpoint')
       if (timer.interruptedElapsed != null) quantity(timer.interruptedElapsed, 'Interrupted work checkpoint')
+      if (timer.observedExpiry !== undefined && (timer.observedExpiry !== true || session.phase !== 'review' ||
+          timer.observed || timer.interruptedElapsed != null || timer.reviewElapsed !== timer.target ||
+          timer.observedAt < timer.deadline))
+        throw new Error('Invalid observed timer expiry')
       if (timer.deadline !== timer.startedAt + Math.max(0, timer.target - timer.elapsedBefore) * 1000)
         throw new Error('Work deadline is inconsistent')
       if (timer.target !== current(session).target || typeof timer.observed !== 'boolean')

@@ -1,5 +1,6 @@
 import { durationLabel } from './drill-selection.js'
 import { sessionTimestamp } from './player-history.js'
+import { timeForReview } from './session.js'
 import { prescribedCooldown, prescribedWarmup } from './practice-timing.js'
 
 export function isUnfinishedSession(session) {
@@ -48,8 +49,8 @@ export function continuationDetail(session) {
   if (row.mode === 'reps') amount = `${row.actual ?? 0} of ${row.target} reps`
   else if (row.mode === 'time') {
     const timer = session.timer
-    const seconds = saved?.elapsedSec ?? timer?.reviewElapsed ?? (timer?.kind === 'work'
-      ? timer.elapsedBefore + Math.max(0, timer.observedAt - timer.startedAt) / 1000 : row.actual)
+    const seconds = phase === 'review' ? timeForReview(session) : timer?.kind === 'work'
+      ? timer.elapsedBefore + Math.max(0, timer.observedAt - timer.startedAt) / 1000 : row.actual
     amount = phase === 'review' ? `Review ${duration(Math.floor(seconds || 0))}` : `${Math.floor(seconds || 0)} of ${row.target} sec`
   } else if (row.mode === 'practice') {
     const seconds = Math.floor(session.practiceTimer?.elapsedBefore ?? row.practiceSeconds ?? 0)

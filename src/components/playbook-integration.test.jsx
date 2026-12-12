@@ -263,8 +263,8 @@ describe('Playbook connected React flows with durable local storage', () => {
       })
       elapsed += 1000
       if (mode === 'time') {
-        await user.click(button('End set early'))
-        await user.click(await screen.findByRole('button', { name: 'Record 0:02', exact: true }))
+        await user.click(within(screen.getByRole('region', { name: 'Practice controls' })).getByRole('button', { name: /^Log \d+ sec & finish$/ }))
+        await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Log 2 sec & finish', exact: true }))
       } else {
         await user.click(button('Finish practice'))
       }
@@ -285,12 +285,12 @@ describe('Playbook connected React flows with durable local storage', () => {
     await user.click(button('Pause set'))
     await waitFor(async () => expect((await state()).activeSession?.phase).toBe('ready'))
     elapsed += 2000
-    await user.click(button('End set early'))
+    await user.click(within(screen.getByRole('region', { name: 'Practice controls' })).getByRole('button', { name: /^Log \d+ sec & finish$/ }))
     await user.click(button('Keep paused'))
     await screen.findByRole('button', { name: 'Resume set' })
-    await user.click(button('End set early'))
+    await user.click(within(screen.getByRole('region', { name: 'Practice controls' })).getByRole('button', { name: /^Log \d+ sec & finish$/ }))
     elapsed += 3000
-    await user.click(button('Record 0:01'))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Log 1 sec & finish', exact: true }))
     await screen.findByRole('heading', { name: 'Session saved', exact: true })
     const saved = await state()
     expect(saved.activeSession).toBeNull()
@@ -347,8 +347,8 @@ describe('Playbook connected React flows with durable local storage', () => {
       })
       elapsed += 1000
       if (mode === 'time') {
-        await user.click(button('End set early'))
-        await user.click(await screen.findByRole('button', { name: 'Record 0:02', exact: true }))
+        await user.click(within(screen.getByRole('region', { name: 'Practice controls' })).getByRole('button', { name: /^Log \d+ sec & finish$/ }))
+        await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Log 2 sec & finish', exact: true }))
       } else {
         await user.click(button('Finish practice'))
       }
@@ -391,7 +391,7 @@ describe('Playbook connected React flows with durable local storage', () => {
     await waitFor(async () => expect((await state()).activeSession?.phase).toBe('working'))
     await fill(screen.getByRole('spinbutton', { name: 'Reps to record', exact: true }), '4')
     elapsed += 1000
-    await user.click(button('Finish drill'))
+    await user.click(button('Log 4 reps & finish'))
     await screen.findByRole('heading', { name: 'Drill saved', exact: true })
     const recorded = (await state()).sessions[0]
     expect(recorded.rows[0].actual).toBe(4)
@@ -541,7 +541,7 @@ describe('Playbook connected React flows with durable local storage', () => {
     const barrier = saveBarrier()
     await load(plan)
     await user.click(button('Start practice'))
-    const done = await screen.findByRole('button', { name: 'Done', exact: true })
+    const done = await screen.findByRole('button', { name: 'Log 15 reps & rest', exact: true })
     expect(screen.getByRole('spinbutton', { name: 'Reps to record' }).value).toBe('15')
     expect((await state()).activeSession.rows[0].actual).toBeNull()
     await act(async () => { fireEvent.click(done); fireEvent.click(done) })
@@ -558,11 +558,11 @@ describe('Playbook connected React flows with durable local storage', () => {
     }
     const subtract = await screen.findByRole('button', { name: 'Subtract one repetition', exact: true })
     await user.click(subtract)
-    await user.click(button('Done'))
+    await user.click(button('Log 14 reps & finish'))
     await waitFor(async () => expect((await state()).sessions[0]?.rows.map(row => row.actual)).toEqual([15, 14]))
   })
 
-  it('records the latest queued rep adjustments when Done is tapped before storage replies', async () => {
+  it('shows and records the latest rep count even before storage replies', async () => {
     const plan = structuredClone(catalog)
     Object.assign(plan.assignments[0].drills[0], { mode: 'reps', reps: 15, restSec: 0 })
     const barrier = saveBarrier()
@@ -573,8 +573,9 @@ describe('Playbook connected React flows with durable local storage', () => {
     try {
       await user.click(subtract)
       await barrier.started
+      expect(button('Log 14 reps & finish').disabled).toBe(false)
       await user.click(subtract)
-      await user.click(button('Done'))
+      await user.click(button('Log 13 reps & finish'))
       const pending = await state()
       expect(pending.activeSession.rows[0].actual).toBeNull()
       expect(pending.sessions).toHaveLength(0)
@@ -586,14 +587,14 @@ describe('Playbook connected React flows with durable local storage', () => {
     }))
   })
 
-  it('keeps an explicitly edited zero after reopening the set and records it with Done', async () => {
+  it('keeps an explicitly edited zero after reopening the set and records exactly zero', async () => {
     const plan = structuredClone(catalog)
     Object.assign(plan.assignments[0].drills[0], { mode: 'reps', reps: 15, restSec: 0 })
     const mounted = await load(plan)
     await user.click(button('Start practice'))
     const count = await screen.findByRole('spinbutton', { name: 'Reps to record' })
     await user.clear(count)
-    expect(button('Done').disabled).toBe(true)
+    expect(button('Log reps').disabled).toBe(true)
     await user.type(count, '0')
     await waitFor(async () => expect((await state()).activeSession.rows[0].actual).toBe(0))
     mounted.unmount()
@@ -601,7 +602,7 @@ describe('Playbook connected React flows with durable local storage', () => {
     const reopened = await screen.findByRole('spinbutton', { name: 'Reps to record' })
     expect(reopened.value).toBe('0')
     expect(button('Subtract one repetition').disabled).toBe(true)
-    await user.click(button('Done'))
+    await user.click(button('Log 0 reps & finish'))
     await waitFor(async () => expect((await state()).sessions[0]?.rows[0]).toMatchObject({
       actual: 0, target: 15, status: 'done', prescriptionMet: false
     }))

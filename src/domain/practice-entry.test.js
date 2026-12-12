@@ -58,13 +58,14 @@ describe('single-action practice entry and durable work', () => {
     expect(session.rows[0].target).toBe(12)
     expect(session.status).toBe('partial')
   })
-  it('can finish an already paused timed set without crediting time spent deciding', () => {
+  it('logs the whole seconds shown at confirmation while keeping a precise checkpoint until then', () => {
     let session = createStartedSession(plan({ mode: 'time', durationSec: 30, sets: 1, restSec: 0 }), { id: 'paused-attempt', now: 1000 })
     session = act(session, 'TICK', 2000)
     session = act(session, 'STOP', 2500)
+    expect(session.rows[0].actual).toBe(1.5)
     session = act(session, 'DONE', 120000, { actual: 30 })
     expect(session.phase).toBe('complete')
-    expect(session.rows[0].actual).toBe(1.5)
+    expect(session.rows[0].actual).toBe(1)
     expect(session.rows[0].prescriptionMet).toBe(false)
     const duplicate = act(session, 'DONE', 121000)
     expect(duplicate).toBe(session)
