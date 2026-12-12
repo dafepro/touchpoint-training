@@ -1,12 +1,14 @@
-import { test, expect, firstTitle, capture } from './fixtures.js'
+import { test, expect, firstTitle, blockYouTube, capture } from './fixtures.js'
 
 test('native video obeys repeat handles and speed, then reopens muted with fresh controls', async ({ page }, testInfo) => {
+  const blocked = await blockYouTube(page)
   await page.getByText('See the 2 drills', { exact: true }).click()
   const open = page.getByRole('button', { name: `Watch ${firstTitle}`, exact: true })
   await open.click()
   const demo = page.getByRole('dialog', { name: firstTitle, exact: true })
   const video = demo.locator('video')
   await expect.poll(() => video.evaluate(element => !element.paused && element.muted && element.duration > 4)).toBe(true)
+  expect(blocked).toEqual([])
   await demo.getByRole('combobox', { name: 'Playback speed', exact: true }).selectOption('0.5')
   await expect.poll(() => video.evaluate(element => element.playbackRate)).toBe(0.5)
   await expect.poll(() => video.evaluate(element => element.muted && element.defaultMuted)).toBe(true)

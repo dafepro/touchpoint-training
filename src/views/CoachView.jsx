@@ -1,5 +1,5 @@
 import CoachReviewDesk from '../components/CoachReviewDesk.jsx'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button, countLabel, Notice } from '../components/ui.jsx'
 import Icon from '../components/Icon.jsx'
 import Disclosure from '../components/Disclosure.jsx'
@@ -315,6 +315,7 @@ export default function CoachView() {
     live = useRef(true),
     initialized = useRef(false),
     focusComposer = useRef(false),
+    focusAfterSubmit = useRef(false),
     heading = useRef(null),
     briefField = useRef(null)
   useEffect(() => {
@@ -371,6 +372,15 @@ export default function CoachView() {
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', onVisible)
     }
+  }, [accepted])
+  useLayoutEffect(() => {
+    if (!focusAfterSubmit.current || !heading.current) return
+    focusAfterSubmit.current = false
+    heading.current.focus({ preventScroll: true })
+    heading.current.scrollIntoView({
+      block: 'start',
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+    })
   }, [accepted])
   useEffect(() => {
     try {
@@ -429,17 +439,8 @@ export default function CoachView() {
       setRecipientDraft(emptyRecipient())
       requestId.current = crypto.randomUUID()
       setComposerOpen(false)
+      focusAfterSubmit.current = true
       setAccepted((value) => !value)
-      requestAnimationFrame(async () => {
-        const reveal = document.getElementById('coach-composer')
-        await Promise.allSettled((reveal?.getAnimations() || []).map((animation) => animation.finished))
-        if (!live.current) return
-        heading.current?.focus({ preventScroll: true })
-        heading.current?.scrollIntoView({
-          block: 'start',
-          behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
-        })
-      })
     } catch (failure) {
       if (live.current) {
         setError(failure.message)

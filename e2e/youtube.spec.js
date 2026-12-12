@@ -3,9 +3,50 @@ import {
   expect,
   catalog,
   firstTitle,
+  blockYouTube,
   capture,
   noHorizontalOverflow,
 } from './fixtures.js'
+
+test('a player sees movement steps and returns to the same reps when YouTube is blocked', async ({ page }, testInfo) => {
+  const plan = structuredClone(catalog)
+  const repDrill = plan.assignments[0].drills[1]
+  Object.assign(repDrill, {
+    id: 'e2e-bridge', title: 'Glute bridges', sets: 2, reps: 15,
+    instructions: 'Setup: Lie on your back with bent knees and both feet flat.\nRaise your hips. Hold for 2 seconds, then lower slowly.',
+    media: { id: 'youtube-aBcD_12xyZ9', provider: 'youtube', youtubeId: 'aBcD_12xyZ9', status: 'approved' }
+  })
+  plan.assignments[0].drills = [repDrill]
+  const blocked = await blockYouTube(page)
+  await page.route('**/api/catalog', route => route.fulfill({ json: plan }))
+  await page.reload()
+  await page.getByRole('button', { name: 'Start practice', exact: true }).click()
+  const dock = page.getByRole('region', { name: 'Practice controls' })
+  const reps = dock.getByRole('spinbutton', { name: 'Reps to record' })
+  await reps.fill('8')
+  const demonstration = page.getByRole('button', { name: 'Show movement', exact: true })
+  await demonstration.click()
+  const dialog = page.getByRole('dialog', { name: repDrill.title, exact: true })
+  const steps = dialog.getByRole('region', { name: 'Movement steps', exact: true })
+  await expect(steps).toBeVisible()
+  await expect(steps.locator('li[data-illustrated] svg')).toHaveCount(3)
+  await expect(steps).toContainText(/2 seconds/)
+  await expect(steps).toContainText(/lower/i)
+  await expect(dialog.locator('iframe')).toHaveCount(0)
+  expect(blocked).toEqual([])
+  await noHorizontalOverflow(page)
+  await capture(page, testInfo, 'blocked-movement')
+  await dialog.getByRole('button', { name: 'Play video', exact: true }).click()
+  await expect.poll(() => blocked.some(url => /iframe_api|\/embed\//.test(url))).toBe(true)
+  await expect(dialog.getByRole('button', { name: 'Retry video', exact: true })).toBeVisible()
+  await expect(steps).toBeVisible()
+  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click()
+  await expect(demonstration).toBeFocused()
+  await expect(reps).toHaveValue('8')
+  await expect(dock).toContainText('SET 1 / 2')
+  await dock.getByRole('button', { name: 'Add one repetition' }).click()
+  await expect(reps).toHaveValue('9')
+})
 
 async function youtubeFixture(page, failOnce = false, clip = {}) {
   const withVideo = structuredClone(catalog)
@@ -45,6 +86,15 @@ async function youtubeFixture(page, failOnce = false, clip = {}) {
   )
   await page.reload()
 }
+async function openYouTubeVideo(page) {
+  await page.getByRole('button', { name: 'Show movement', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: firstTitle, exact: true })
+  await expect(dialog.getByRole('region', { name: 'Movement steps' })).toBeVisible()
+  await expect(dialog.locator('iframe')).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Play video', exact: true }).click()
+  return dialog
+}
+
 test('YouTube demonstrations open muted with custom controls and release the iframe on close', async ({
   page,
 }, testInfo) => {
@@ -53,10 +103,7 @@ test('YouTube demonstrations open muted with custom controls and release the ifr
   await page
     .getByRole('button', { name: 'Start practice', exact: true })
     .click()
-  await page
-    .getByRole('button', { name: 'Watch demonstration', exact: true })
-    .click()
-  const dialog = page.getByRole('dialog', { name: firstTitle, exact: true })
+  const dialog = await openYouTubeVideo(page)
   await expect(
     dialog.getByRole('button', { name: 'Pause video', exact: true }),
   ).toBeVisible()
@@ -106,13 +153,12 @@ test('a blocked embedded video can retry without losing the active practice', as
   await page
     .getByRole('button', { name: 'Start practice', exact: true })
     .click()
-  await page
-    .getByRole('button', { name: 'Watch demonstration', exact: true })
-    .click()
-  const dialog = page.getByRole('dialog')
-  await expect(
-    dialog.getByText('Video could not play', { exact: true }),
-  ).toBeVisible()
+  const timer = page.getByRole('timer', { name: 'Time practiced' })
+  await expect(timer).not.toHaveText('0:00')
+  const dialog = await openYouTubeVideo(page)
+  await expect(dialog.getByRole('region', { name: 'Movement steps' })).toBeVisible()
+  const pausedAt = await page.locator('[role="timer"][aria-label="Time practiced"]').textContent()
+  await page.waitForTimeout(1100) // Reading the steps must not add a second to this drill.
   await dialog.getByRole('button', { name: 'Retry video', exact: true }).click()
   await expect(
     dialog.getByRole('button', { name: 'Pause video', exact: true }),
@@ -124,6 +170,7 @@ test('a blocked embedded video can retry without losing the active practice', as
     .getByRole('button', { name: 'Close dialog', exact: true })
     .click()
   await expect(dialog).toHaveCount(0)
+  await expect(timer).toHaveText(pausedAt)
   await expect(
     page.getByRole('heading', { name: firstTitle, exact: true }),
   ).toBeVisible()
@@ -136,10 +183,7 @@ test('a prescribed excerpt starts, stops and replays within its bounds', async (
   await page
     .getByRole('button', { name: 'Start practice', exact: true })
     .click()
-  await page
-    .getByRole('button', { name: 'Watch demonstration', exact: true })
-    .click()
-  const dialog = page.getByRole('dialog')
+  const dialog = await openYouTubeVideo(page)
   await expect.poll(() => page.evaluate(() => window.__ytPlayer?.time)).toBe(10)
   await expect(dialog.locator('iframe')).toHaveAttribute(
     'src',

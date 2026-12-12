@@ -21,8 +21,8 @@ Two independent mobile walkthroughs on December 1, 2026 followed a featured prac
 | 15 | Implemented and verified | Keep one drill and a whole practice distinct from start through finish. | Start a single drill from the library, leave it, resume it and finish it using drill-specific actions. Try another drill returns to the same filtered list and position. A full practice containing one drill still follows the practice flow. |
 | 16 | Implemented and verified | Make Home the reliable place to continue unfinished work. | After eight reps, both Back and Save and leave offer Continue on Home with the drill, set and recorded reps. Recent offers the same continuation. Starting over is an explicit secondary action. |
 | 17 | Implemented and verified | Give each set one finish action that says what it records. | The button reads Log 15 reps & rest or Log 20 sec & rest and responds to adjustments. A naturally expired timer shows one next action. Interrupted timing still prompts for the actual work. |
-| 18 | Queued | Let the player choose by the soccer skill they want to play. | Shooting, Dribbling, Passing and Pick for me lead to playable options with time and gear. If space is the limiting factor, the player can choose a suitable footprint directly. |
-| 19 | Queued | Keep demonstrations useful with YouTube blocked. | On a restricted phone, opening a demo still shows the movement cue and either a visual sequence or a coach-provided hosted clip. One tap returns to the same set. |
+| 18 | Implemented and verified | Let the player choose by the soccer skill they want to play. | Shooting, Dribbling, Passing and Pick for me lead to playable options with time and gear. If space is the limiting factor, the player can choose a suitable footprint directly. |
+| 19 | Implemented and verified | Keep demonstrations useful with YouTube blocked. | On a restricted phone, opening a demo still shows the movement cue and either a visual sequence or a coach-provided hosted clip. One tap returns to the same set. |
 | 20 | Queued | Coordinate coach audio cues with music or podcasts from another app. | Music plays during work. A set-end cue and the next spoken instructions can temporarily interrupt it, with an option to keep it paused through rest. Release audio focus when the cue ends or work resumes, and on pause, exit or interruption. Check actual pause, volume reduction and resumption with another app on iPhone and Android, and offer a clear fallback where cross-app control is unavailable. |
 
 Items 15–20 follow the December 11 player-flow review in priority order. For item 20, extend the existing hands-free voice and field sounds. Browser audio sessions can request temporary focus. The phone and the other app determine whether the audio pauses, lowers in volume and resumes. [Audio Session specification](https://www.w3.org/TR/audio-session/)
@@ -122,6 +122,18 @@ Phone walkthroughs at 320 and 390 pixels left Agility foundations at Glute bridg
 The recording button shows the amount and what follows. Adjusting the reps updates the button immediately, including while the device is saving. A countdown that finishes on screen offers one tap to log the full set. If timing was interrupted, the player can edit the observed seconds or keep the set unfinished. Ending a timed set early freezes the clock and confirms the whole seconds that will go into History. Hands-free sets retain their automatic progression when enabled.
 
 At 320 and 390 pixels, an Agility foundations walkthrough logged nine Glute bridges and entered rest for set 2. Mountain climbers counted down for 20 seconds, waited for Log 20 sec & rest, then resumed at set 2. Pausing and ending that set early recorded the displayed seconds. Browser tests also cover zero reps, the final set, cooldown, interrupted timing and large display.
+
+## Item 18 verification
+
+Find a practice opens with Shooting, Dribbling, Passing and Pick for me. Each choice shows the lineup, estimated time, equipment and playing area beside Start. Once a player sets limits, the finder keeps them across skill changes. If the player chooses Shooting in a 3 × 3 m space, they can accept the suggested 12 × 8 m setup or change their choice. It takes an explicit tap to change the setup.
+
+Phone walkthroughs at 320 and 390 pixels used the published catalog to try all four choices, change the space and start the displayed practice. Matching tests also cover partner requirements, equipment from the catalog and larger rectangular spaces.
+
+## Item 19 verification
+
+Show movement opens local illustrated steps for all seven current YouTube drills. Play video is optional. If the video is blocked, the steps stay available and the player can retry. The original hosted clips still play directly. Supported soccer drills also have local field diagrams; other drills can show the coach’s written instructions.
+
+With YouTube requests blocked, both phone walkthroughs opened Glute bridges, read the two-second hold, tried the video and returned to the same set with eight reps. Inside–Outside Cone Touches showed three field diagrams and returned to its paused timer. Additional browser checks covered short landscape, reduced motion, focus restoration and hosted replay controls.
 
 ## Visual checks across the backlog
 

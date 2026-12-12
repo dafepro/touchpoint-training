@@ -514,7 +514,7 @@ describe('Playbook connected React flows with durable local storage', () => {
     await user.click(button('Find a practice'))
     await user.click(screen.getByRole('button', { name: /Your setup/ }))
     await user.click(screen.getByRole('checkbox', { name: 'Only drills with a demonstration', exact: true }))
-    expect(button('Start this practice').disabled).toBe(true)
+    expect(screen.queryByRole('button', { name: 'Start this practice', exact: true })).toBeNull()
     expect(screen.getByText('Try another setup', { exact: true })).toBeTruthy()
     await user.click(screen.getByRole('button', { name: /Your setup/ }))
     await user.click(button('Change setup'))

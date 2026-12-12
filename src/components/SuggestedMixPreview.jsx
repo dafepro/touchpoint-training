@@ -3,7 +3,7 @@ import { compactTarget, drillSelectionKey } from '../domain/drill-selection.js'
 import { mixReplacementOptions, replaceMixDrill } from '../domain/random-practice.js'
 import Dialog from './Dialog.jsx'
 import Icon from './Icon.jsx'
-import PracticePreparation from './PracticePreparation.jsx'
+import { practicePreparation } from '../domain/practice-preparation.js'
 import PracticeSequence from './PracticeSequence.jsx'
 import { Button, countLabel } from './ui.jsx'
 
@@ -83,6 +83,9 @@ export default function SuggestedMixPreview({ original, focusName, onShuffle, on
   const [changedDrill, setChangedDrill] = useState(null)
   const proposal = edited?.baseId === original.assignment.id ? edited.proposal : original
   const { assignment, selectedCount, requestedCount, focusDrillIds, canShuffle } = proposal
+  const preparation = useMemo(() => practicePreparation(assignment), [assignment])
+  const { equipment, space, participants, missing } = preparation
+  const gear = equipment.length ? equipment.join(', ') : missing.equipment ? 'Check equipment' : 'No equipment'
   const saved = isSaved?.(assignment)
   function swap(slot, drill) {
     const next = replaceMixDrill(proposal, slot, drill)
@@ -116,7 +119,12 @@ export default function SuggestedMixPreview({ original, focusName, onShuffle, on
         <Button className="pb-practice-start" icon="forward" aria-label="Start this practice" disabled={disabled} onClick={() => onStart(assignment)}>
           Start
         </Button>
-        <PracticePreparation practice={assignment} compact />
+        <div className="pb-mix-facts" role="group" aria-label="Practice requirements">
+          <p className="pb-duration"><Icon name="clock" size={16} />{preparation.timeLabel}</p>
+          <p><Icon name="ball" size={16} /><span>{gear}{missing.equipment && equipment.length > 0 && ' · Partial list'}</span></p>
+          <p><Icon name="expand" size={16} /><span>{proposal.context.setting === 'indoor' ? 'Indoors' : 'Outdoors'} · {space ? `${space.lengthM} × ${space.widthM} m` : 'Check space'}</span></p>
+          {participants?.min > 1 && <p><Icon name="user" size={16} />{participants.min} players</p>}
+        </div>
       </div>
       <PracticeSequence key={original.assignment.id} drills={assignment.drills} onOpenDrill={onOpenDrill} onWatchDrill={onWatchDrill} compact
         focusDrillIds={focusDrillIds.length < selectedCount ? focusDrillIds : undefined} focusLabel={focusName} changedDrill={changedDrill} />

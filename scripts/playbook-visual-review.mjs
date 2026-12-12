@@ -71,7 +71,7 @@ try {
     await expect(page.getByRole('navigation',{name:'Main navigation'})).toBeVisible()
     if (label === 'phone' || label === 'compact') {
       await page.getByRole('button',{name:'Find a practice',exact:true}).click()
-      await expect(page.getByRole('heading',{name:'Surprise me',exact:true})).toBeVisible()
+      await expect(page.getByRole('heading',{name:'Find a practice',exact:true})).toBeVisible()
       await shot(page, `${label}-random`)
       const nav=page.getByRole('navigation',{name:'Main navigation'})
       await nav.getByRole('button',{name:'Practice',exact:true}).click()

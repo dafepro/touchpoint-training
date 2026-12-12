@@ -82,6 +82,8 @@ test('coach submits recipients and follows research into a reviewable proposal',
   await expect(page.getByRole('button', { name: 'Text', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await page.waitForTimeout(220) // Capture the settled segmented-control transition.
   await capture(page, testInfo, 'coach-recipient-form')
+  // A suspended animation on the closing form must not strand keyboard focus inside it.
+  await page.locator('#coach-composer').evaluate((form) => form.animate([{}, {}], 1000).pause())
   await page.getByRole('button', { name: 'Create practice', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Your requests', exact: true })).toBeFocused()
   await expect(page.getByText('Queued', { exact: true })).toBeVisible()

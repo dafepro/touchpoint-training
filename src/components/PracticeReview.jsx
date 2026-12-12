@@ -5,7 +5,6 @@ import { Button, countLabel } from './ui.jsx'
 import Icon from './Icon.jsx'
 import Reveal from './Reveal.jsx'
 import Disclosure from './Disclosure.jsx'
-import { hasDemonstration } from '../domain/drill-library.js'
 import { DrillThumbnail } from './PracticeSequence.jsx'
 
 const number = (value) => (value === '' ? '' : Number(value))
@@ -138,7 +137,7 @@ export default function PracticeReview({ draft, onChange, onPreview, onNew, onAd
                 <strong>{drill.title}</strong>
                 <small>{compactTarget(drill)}</small>
               </button>
-              <DrillThumbnail drill={drill} onClick={() => (hasDemonstration(drill) ? onWatchDrill || onPreview : onPreview)?.(drill, index)} disabled={disabled}/>
+              <DrillThumbnail drill={drill} onClick={() => (onWatchDrill || onPreview)?.(drill, index)} disabled={disabled}/>
             </div>
             <Reveal open={expanded === drill.id} id={`edit-${drill.id}`}>
               <div className="qt-builder-prescription">
