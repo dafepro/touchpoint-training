@@ -108,7 +108,7 @@ test('cooldown resumes after navigation and reload, and saves only when asked', 
   await button('Start cooldown').click()
   await button('Back to practice, keeping your progress').click()
   await expect(page.getByRole('article', { name: 'Practice in progress' })).toContainText('Cooldown')
-  await button('Resume practice').click()
+  await button('Continue practice').click()
   await button('Pause').click()
   await expect(button('Resume')).toBeVisible()
   const left = await dock.getByRole('timer').innerText()

@@ -1,4 +1,5 @@
-import { resumeSavedSession, validateSession } from '../domain/session.js'
+import { createStartedSession, reduceSession, resumeSavedSession, validateSession } from '../domain/session.js'
+import { isUnfinishedSession } from '../domain/practice-continuation.js'
 
 export const DATABASE_NAME = 'quicktrack-training'
 const FORMAT = 'quicktrack-training-progress'
@@ -44,7 +45,12 @@ export function mergeProgress(existing, imported) {
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
   for (const session of source.sessions) {
     const old = result.sessions.find(item => item.id === session.id)
-    if (old && !same(old, session)) throw new Error('Import conflicts with an existing immutable session')
+    if (old && !same(old, session)) {
+      // An explicit restart can retire a continuation without changing any recorded work.
+      if (!same({ ...old, superseded: true }, { ...session, superseded: true }))
+        throw new Error('Import conflicts with an existing immutable session')
+      if (session.superseded) old.superseded = true
+    }
     if (result.activeSession?.id === session.id) throw new Error('Import conflicts with the active session; finish or export it first')
     if (!old) result.sessions.push(copy(session))
   }
@@ -60,6 +66,30 @@ export function mergeProgress(existing, imported) {
 }
 export class ProgressConflictError extends Error {
   constructor() { super('Training progress changed in another tab. Reload before saving.'); this.name = 'ProgressConflictError' }
+}
+// Switch attempts in one transaction. Parking the open run and selecting the
+// next one must succeed together, including when the open run was itself resumed.
+function selectAttempt(previous, id, now, restart) {
+  const active = previous.activeSession
+  const chosen = active?.id === id ? active : previous.sessions.find(session => session.id === id)
+  if (!isUnfinishedSession(chosen)) throw new Error('This attempt is no longer unfinished.')
+  const sessions = previous.sessions.filter(session => session.id !== id)
+  const parked = active && reduceSession(active, {
+    type: 'FINISH', saveForLater: true, id: crypto.randomUUID(), sessionId: active.id, now
+  })
+  if (parked && parked.id !== id) sessions.push(parked)
+  const next = { ...previous, sessions }
+  if (restart) {
+    sessions.push({ ...(parked?.id === id ? parked : chosen), superseded: true })
+    const started = createStartedSession(chosen.assignment, { id: crypto.randomUUID(), now })
+    next.activeSession = { ...started, ...(chosen.origin && { origin: chosen.origin }),
+      ...(chosen.coachAssignmentId && { coachAssignmentId: chosen.coachAssignmentId }) }
+    delete next.resumeCheckpoint
+  } else {
+    next.activeSession = resumeSavedSession(chosen, now)
+    next.resumeCheckpoint = chosen
+  }
+  return next
 }
 function openDatabase(indexedDB, name) {
   return new Promise((resolve, reject) => {
@@ -92,12 +122,18 @@ export function createTrainingRepository({ indexedDB = globalThis.indexedDB, nam
         try {
           const previous = validateProgress(get.result ?? emptyProgress())
           if (previous.revision !== expectedRevision) throw new ProgressConflictError()
+          if (kind === 'continue' && previous.activeSession?.id === id) {
+            result = previous
+            return
+          }
           if (kind === 'resume') {
             if (previous.activeSession) throw new Error('Finish the open practice before resuming another.')
             const saved = previous.sessions.find(session => session.id === id)
             if (!saved) throw new Error('This session is no longer in history.')
             result = { ...previous, activeSession: resumeSavedSession(saved, now), resumeCheckpoint: saved,
               sessions: previous.sessions.filter(session => session.id !== id) }
+          } else if (kind === 'continue' || kind === 'restart') {
+            result = selectAttempt(previous, id, now, kind === 'restart')
           } else if (kind === 'active') {
             if (previous.activeSession?.id !== id) throw new Error('This practice is no longer active. Reload before discarding.')
             result = { ...previous, activeSession: null }
@@ -119,6 +155,8 @@ export function createTrainingRepository({ indexedDB = globalThis.indexedDB, nam
   })
   return {
     resumePartial: (id, expectedRevision, now) => updateSession('resume', id, expectedRevision, now),
+    continuePartial: (id, expectedRevision, now) => updateSession('continue', id, expectedRevision, now),
+    restartSession: (id, expectedRevision, now) => updateSession('restart', id, expectedRevision, now),
     discardActive: (id, expectedRevision) => updateSession('active', id, expectedRevision),
     deleteSession: (id, expectedRevision) => updateSession('saved', id, expectedRevision),
     load: () => serialize(async () => {

@@ -81,6 +81,27 @@ describe('Playbook whole-practice entry', () => {
     expect(recentPracticeSessions(history).map(session => session.assignment.id)).toEqual(['new', 'whole', 'twice'])
     expect(history).toHaveLength(4)
   })
+  it('pins the active attempt ahead of a more recently saved one and shows both checkpoints in Recent', () => {
+    const practice = { ...assignment, drills: [{ ...drill, mode: 'reps', reps: 15, sets: 2 }] }
+    const session = (id, status, actual, endedAt) => ({
+      id, status, assignment: practice, startedAt: 1, endedAt, currentRowId: 'current', phase: 'working',
+      rows: [{ id: 'current', drillId: drill.id, setNumber: 2, mode: 'reps', target: 15, actual, status: 'stopped' }]
+    })
+    const parked = { ...session('recently-parked', 'partial', 5, 80), startedAt: 50 }
+    const active = session('continuing', 'active', 8, null)
+    const completed = session('finished', 'completed', 15, 95)
+    const history = [parked, { ...active, status: 'partial' }, completed]
+    expect(recentPracticeSessions(history, active).map(record => record.id)).toEqual([active.id, parked.id])
+    const html = renderToStaticMarkup(
+      <MyPracticesView history={history} activeSession={active} value={{ tab: 'recent', query: '', selected: null }}
+        onContinueSession={noop} onStartOverSession={noop} />
+    )
+    expect(html).toContain('Close touches · Set 2 of 2 · 8 of 15 reps')
+    expect(html).toContain('Close touches · Set 2 of 2 · 5 of 15 reps')
+    expect(html.match(/>Continue practice</g)).toHaveLength(2)
+    expect(html.match(/>Start over</g)).toHaveLength(2)
+    expect(html).not.toContain('Start this practice')
+  })
   it('reopens standalone drills and one-drill practices according to how they were started', () => {
     const renderRecent = origin => renderToStaticMarkup(
       <MyPracticesView history={[{ assignment, origin }]} onStart={noop} onStartDrill={noop}

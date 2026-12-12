@@ -348,6 +348,8 @@ export default function useTrainingController({ databaseName, suspended = false 
     retrySave,
     restore,
     resumePartial: (id) => updateSession('resumePartial', id),
+    continuePartial: (id) => updateSession('continuePartial', id),
+    restartSession: (id) => updateSession('restartSession', id),
     discardActive: (id) => updateSession('discardActive', id),
     deleteSession: (id) => updateSession('deleteSession', id),
     exportData: () => exportProgress(current.current, { now: Date.now() })

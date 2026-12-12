@@ -151,10 +151,10 @@ describe('Playbook connected React flows with durable local storage', () => {
     expect(screen.getByRole('region', { name: 'Practice controls' }).dataset.phase).toBe('working')
     elapsed += 1000
     await user.click(button('Back to practice, keeping your progress'))
-    await screen.findByRole('button', { name: 'Resume practice', exact: true })
+    await screen.findByRole('button', { name: 'Continue practice', exact: true })
     await waitFor(async () => expect((await state()).activeSession?.practiceTimer?.paused).toBe(true))
     const originalId = (await state()).activeSession.id
-    await user.click(button('Resume practice'))
+    await user.click(button('Continue practice'))
     await waitFor(async () => expect((await state()).activeSession?.practiceTimer?.paused).toBe(false))
     expect((await state()).activeSession.id).toBe(originalId)
     elapsed += 1000
@@ -180,10 +180,10 @@ describe('Playbook connected React flows with durable local storage', () => {
         barrier.arm()
         await user.click(button('Back to practice, keeping your progress'))
         await barrier.started
-        await screen.findByRole('button', { name: 'Resume practice', exact: true })
+        await screen.findByRole('button', { name: 'Continue practice', exact: true })
         // The rendered and persisted snapshots still show working while Pause waits.
         expect((await state()).activeSession.phase).toBe('working')
-        await user.click(button('Resume practice'))
+        await user.click(button('Continue practice'))
         barrier.release()
         await screen.findByRole('button', {
           name: mode === 'practice' ? 'Pause practice timer' : 'Pause set',

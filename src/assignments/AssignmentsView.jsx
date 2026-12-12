@@ -4,6 +4,7 @@ import Disclosure from '../components/Disclosure.jsx'
 import Reveal from '../components/Reveal.jsx'
 import PracticeSketch from '../components/PracticeSketch.jsx'
 import PracticePreparation from '../components/PracticePreparation.jsx'
+import PracticeContinuation from '../components/PracticeContinuation.jsx'
 import { HomePracticeActions } from '../components/PracticeFinder.jsx'
 import { SessionDetail } from '../views/HistoryDetails.jsx'
 import { Button, LoadingState, Notice, prescriptionLabel, countLabel, isVideoReview, isSelfPacedPractice } from '../components/ui.jsx'
@@ -230,27 +231,6 @@ function PracticeAssignment({
   )
 }
 
-function ResumePractice({ session, onResume, disabled, alternative }) {
-  const standaloneDrill = session.origin === 'single-drill'
-  const row = session.rows.find((item) => item.id === session.currentRowId)
-  const drill = row && session.assignment.drills.find((item) => item.id === row.drillId)
-  const review = isVideoReview(session.assignment)
-  const set = row && drill?.sets > 1 ? `Set ${row.setNumber} of ${drill.sets}` : null
-  const context = session.phase === 'cooldown' ? 'Cooldown' : session.phase === 'warmup' ? 'Warm-up' :
-    [!standaloneDrill && drill?.title, set].filter(Boolean).join(' · ')
-  return (
-    <article className="pb-assignment-card pb-home-resume" aria-label={standaloneDrill ? 'Drill in progress' : 'Practice in progress'}>
-      <div><span className="pb-state-chip">{standaloneDrill ? 'Drill in progress' : 'In progress'}</span><h2>{session.assignment.title}</h2></div>
-      {context && <p>{context}</p>}
-      <HomePracticeActions alternative={alternative}>
-        <Button className="pb-assignment-start" icon="play" onClick={onResume} disabled={disabled}>
-          {standaloneDrill ? 'Resume drill' : review ? 'Resume review' : 'Resume practice'}
-        </Button>
-      </HomePracticeActions>
-    </article>
-  )
-}
-
 export default function AssignmentsView({
   coach = false,
   practices = [],
@@ -258,6 +238,8 @@ export default function AssignmentsView({
   onStart,
   activeSession,
   onResume,
+  continueSession = activeSession,
+  onContinueSession = onResume,
   disabled,
   embedded = false,
   fallback = null,
@@ -341,12 +323,14 @@ export default function AssignmentsView({
   if (embedded) {
     const lead = current.find((record) => record.status === 'accepted' && !matchingSessions(record, sessions).length)
       || current.find((record) => record.status === 'pending') || current[0]
-    const other = activeSession ? current : current.filter((record) => record !== lead)
+    const other = continueSession ? current : current.filter((record) => record !== lead)
     const reconnect = wasConnected && !signedIn && !loading
     return (
       <section className="pb-assignments pb-assignments--embedded" aria-label="Coach assignments">
-        {activeSession ? (
-          <ResumePractice session={activeSession} onResume={onResume} disabled={disabled} alternative={alternative} />
+        {continueSession ? (
+          <article className="pb-assignment-card pb-home-resume" aria-label={continueSession.origin === 'single-drill' ? 'Drill in progress' : 'Practice in progress'}>
+            <PracticeContinuation session={continueSession} onContinue={onContinueSession} disabled={disabled} alternative={alternative} />
+          </article>
         ) : loading && wasConnected ? (
           <LoadingState label="Checking coach assignments" />
         ) : lead ? card(lead, false, alternative) : fallback}
@@ -358,7 +342,7 @@ export default function AssignmentsView({
         ))}
         {!(reconnect && auth) && (
           <Disclosure className="pb-home-coach"
-            summary={other.length ? `${activeSession ? 'Coach assignments' : 'Other assignments'} · ${other.length}` : 'Coach assignments'}>
+            summary={other.length ? `${continueSession ? 'Coach assignments' : 'Other assignments'} · ${other.length}` : 'Coach assignments'}>
             {other.length > 0 && <div className="pb-assignment-stack">{other.map((record) => card(record))}</div>}
             {loading ? <span role="status">Loading assignments…</span> : signedIn ? (
               <>
