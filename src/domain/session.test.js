@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { syntheticCatalog } from '../../fixtures/catalog.js'
+import { resumeSavedSession } from './session.js'
 import {
   createSession,
   getSessionView,
@@ -180,13 +181,19 @@ describe('one session controller', () => {
     expect(command(s, 'START', 2000, { sessionId: 'other-session' })).toBe(s)
     expect(reduceSession(initial, { type: 'START', now: 0, id: 'missing-row', sessionId: initial.id })).toBe(initial)
   })
-  it('foreground expiry requires explicit confirmation before recording or rest', () => {
+  it('offers one loggable target on foreground expiry, including after reload or saving for later', () => {
     let s = start(one('time', { sets: 2 }))
     s = command(s, 'START', 0)
     for (let now = 1000; now <= 5000; now += 1000) s = command(s, 'TICK', now)
     expect(s.phase).toBe('review')
     expect(s.rows[0].status).toBe('pending')
     expect(s.timer.reviewElapsed).toBe(5)
+    expect(getSessionView(s, 5300)).toMatchObject({ observedExpiry: true, elapsedSec: 5, recordDestination: 'rest' })
+    const back = command(s, 'BACKGROUND', 5500)
+    expect(getSessionView(command(validateSession(back), 'RECONCILE', 60000), 60000).observedExpiry).toBe(true)
+    const saved = validateSession(command(s, 'FINISH', 60000, { saveForLater: true }))
+    const reopened = validateSession(resumeSavedSession(saved, 70000))
+    expect(getSessionView(reopened, 70000)).toMatchObject({ observedExpiry: true, elapsedSec: 5, recordDestination: 'rest' })
     s = command(s, 'CONFIRM_REVIEW', 5500, { actual: 5 })
     expect(s.rows[0]).toMatchObject({ status: 'done', actual: 5, prescriptionMet: true })
     expect(s.phase).toBe('rest')
@@ -201,6 +208,7 @@ describe('one session controller', () => {
     s = command(s, type, 10000)
     expect(s.phase).toBe('review')
     expect(s.rows[0].status).toBe('pending')
+    expect(getSessionView(s, 10000)).toMatchObject({ observedExpiry: false, elapsedSec: 1 })
     expect(s.timer.kind).toBe('work')
     s = command(s, 'CONFIRM_REVIEW', 11000, { actual: 3 })
     expect(s.rows[0]).toMatchObject({ actual: 3, status: 'done', prescriptionMet: false })
@@ -211,6 +219,7 @@ describe('one session controller', () => {
     let s = command(start(one('time')), 'START', 0)
     s = command(s, 'TICK', 6000)
     expect(s.phase).toBe('review')
+    expect(getSessionView(s, 6000)).toMatchObject({ observedExpiry: false, elapsedSec: 0 })
     expect(s.rows[0].actual).toBeNull()
   })
   it('returning before expiry can resume observation, and rest expiry only becomes ready', () => {
@@ -220,12 +229,54 @@ describe('one session controller', () => {
     s = command(s, 'TICK', 4000)
     s = command(s, 'TICK', 5000)
     expect(s.phase).toBe('review')
+    expect(getSessionView(s, 5000)).toMatchObject({ observedExpiry: false, elapsedSec: 1 })
     s = command(s, 'CONFIRM_REVIEW', 5500, { actual: 5 })
     expect(s.phase).toBe('rest')
     s = command(s, 'RECONCILE', 30000)
     expect(s.phase).toBe('ready')
     expect(s.timer).toBeNull()
     expect(s.rows.filter((row) => row.status === 'done')).toHaveLength(1)
+  })
+  it('keeps legacy and interrupted reviews editable, including a pause after returning to the foreground', () => {
+    let s = command(start(one('time', { durationSec: 20 })), 'START', 0)
+    s = command(s, 'BACKGROUND', 1000)
+    s = command(s, 'RECONCILE', 3000)
+    s = command(s, 'TICK', 4000)
+    s = command(s, 'STOP', 4800)
+    expect(getSessionView(s, 4800)).toMatchObject({ phase: 'review', observedExpiry: false, elapsedSec: 1 })
+    s.timer.reviewElapsed = 600 // Old records stored wall time as the proposed result.
+    expect(getSessionView(validateSession(s), 600000)).toMatchObject({ observedExpiry: false, elapsedSec: 1 })
+    const saved = command(s, 'FINISH', 600000, { saveForLater: true })
+    saved.continuation.elapsedSec = 600
+    expect(getSessionView(resumeSavedSession(validateSession(saved), 700000), 700000))
+      .toMatchObject({ observedExpiry: false, elapsedSec: 1 })
+  })
+  it('describes what follows the selected set in actual execution order', () => {
+    const a = one('reps', { sets: 2, side: 'both', restSec: 0 })
+    a.note = 'Cool down for 1 minute.'
+    const later = { ...a.drills[0], id: 'later-drill', sets: 1 }
+    a.drills.push(later)
+    let s = start(a)
+    const firstId = s.currentRowId
+    const destination = () => getSessionView(s, 0).recordDestination
+    expect(destination()).toBe('next-set')
+    s = command(s, 'SELECT_DRILL', 0, { drillId: later.id })
+    expect(destination()).toBe('next-drill')
+    s = command(command(s, 'START', 0), 'DONE', 1000)
+    expect(s.currentRowId).toBe(firstId)
+    s = command(command(s, 'START', 2000), 'DONE', 3000)
+    expect(destination()).toBe('cooldown')
+    s = command(command(s, 'START', 4000), 'DONE', 5000)
+    expect(s.phase).toBe('cooldown')
+    expect(getSessionView(start(one('reps', { sets: 1, side: 'both', restSec: 60 })), 0).recordDestination).toBe('finish')
+  })
+  it('records the same whole seconds shown on a paused early finish, while resume keeps fractional progress', () => {
+    const work = command(start(one('time', { sets: 2 })), 'START', 0)
+    const paused = command(work, 'STOP', 1700)
+    expect(paused.rows[0].actual).toBe(1.7)
+    expect(command(paused, 'START', 8000).timer.elapsedBefore).toBe(1.7)
+    expect(command(paused, 'DONE', 8000).rows[0].actual).toBe(1)
+    expect(command(work, 'DONE', 1700).rows[0].actual).toBe(1)
   })
   it('early Done records actual elapsed and Stop retains partial without rest', () => {
     let s = command(start(one('time', { sets: 2 })), 'START', 0)
@@ -292,11 +343,19 @@ describe('one session controller', () => {
     expect(getSessionView(resumed, 32000).remainingSec).toBe(4)
     expect(resumed.rows[0].status).toBe('stopped')
   })
-  it('resuming stopped time at or above target requires confirmation rather than implicit credit', () => {
+  it.each(['TICK', 'STOP'])('keeps an observed expiry when a working-phase pause races the last %s', (first) => {
     let s = command(start(one('time', { durationSec: 1 })), 'START', 0)
-    s = command(s, 'STOP', 1500)
+    s = command(s, first, 1050, { expectedPhase: 'working' })
+    expect(getSessionView(s, 1060)).toMatchObject({ observedExpiry: true, elapsedSec: 1, phase: 'review' })
+    expect(command(s, 'STOP', 1100, { expectedPhase: 'working' })).toBe(s)
+    expect(s.rows[0].status).toBe('pending')
+    expect(command(s, 'STOP', 1200, { expectedPhase: 'review' }).rows[0]).toMatchObject({ actual: 1, status: 'stopped' })
+  })
+  it('resuming saved time at or above target requires confirmation rather than implicit credit', () => {
+    let s = command(start(one('time', { durationSec: 1 })), 'START', 0)
+    s = command(s, 'FINISH', 1500)
     expect(s.rows[0].actual).toBe(1.5)
-    s = command(s, 'START', 2000)
+    s = resumeSavedSession(validateSession(s), 2000)
     s = command(s, 'TICK', 2200)
     expect(s.phase).toBe('review')
     expect(s.rows[0].prescriptionMet).toBe(false)

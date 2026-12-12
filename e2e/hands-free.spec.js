@@ -47,7 +47,7 @@ test('the on-device voice guides each foot through rest and waits for the player
   await expect(handsFree(page)).toHaveCount(0)
   await button(page, 'Start set').click()
   await dock.getByRole('spinbutton', { name: 'Reps to record' }).fill('2')
-  await button(page, 'Done').click()
+  await button(page, 'Log 2 reps & finish').click()
   const recap = page.getByLabel('Recorded work')
   await expect(recap).toContainText('0:12Timed work')
   await expect(recap).toContainText('2Reps recorded')
@@ -56,7 +56,7 @@ test('the on-device voice guides each foot through rest and waits for the player
   await capture(page, testInfo, 'hands-free-recorded-work')
 })
 
-test('backgrounding a guided set stops the clock and a manual resume still asks what was completed', async ({ page }) => {
+test('backgrounding a guided set stops the clock and an observed manual resume waits for the player to log it', async ({ page }) => {
   await observePlayback(page)
   await timedPractice(page, { seconds: 5 })
   const dock = controls(page)
@@ -81,7 +81,7 @@ test('backgrounding a guided set stops the clock and a manual resume still asks 
   expect(await page.evaluate(() => window.fieldVoiceBuffers.length)).toBe(lastCue)
   await button(page, 'Resume set').click()
   await expect(dock).toHaveAttribute('data-phase', 'review', { timeout: 9000 })
-  await expect(dock.getByRole('spinbutton', { name: 'Seconds actually completed' })).toHaveValue('5')
+  await expect(button(page, 'Log 5 sec & finish')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Practice complete' })).toHaveCount(0)
 })
 
@@ -95,11 +95,9 @@ test('a phone without audio can still record the actual time manually', async ({
   await expect(handsFree(page)).toHaveAttribute('aria-pressed', 'false')
   await expect(handsFree(page)).toContainText(/voice unavailable/i)
   await button(page, 'Resume set').click()
-  const actual = controls(page).getByRole('spinbutton', { name: 'Seconds actually completed' })
-  await expect(actual).toHaveValue('3')
-  await actual.fill('2')
-  await button(page, 'Confirm time').click()
-  await expect(page.getByLabel('Recorded work')).toContainText('0:02Timed work')
+  await expect(controls(page)).toHaveAttribute('data-phase', 'review')
+  await button(page, 'Log 3 sec & finish').click()
+  await expect(page.getByLabel('Recorded work')).toContainText('0:03Timed work')
 })
 
 test('a temporarily unavailable voice download can be retried from the same paused set', async ({ page }) => {

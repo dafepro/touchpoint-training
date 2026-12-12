@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createObservedClock } from './observed-clock.js'
 import { createSession, getSessionView, reduceSession, validateSession } from '../domain/index.js'
+import { resumeSavedSession } from '../domain/session.js'
 import { exportProgress, parseProgressExport } from '../storage/index.js'
 
 const assignment = { id: 'clock-test', revision: 'v1', title: 'Synthetic clock test', status: 'current', drills: [{ id: 'timed', title: 'Synthetic timer', instructions: 'Test fixture only', mode: 'time', sets: 2, durationSec: 60, restSec: 10, side: 'both', media: { id: 'missing', status: 'unavailable' } }] }
@@ -178,12 +179,12 @@ describe('observed foreground clock', () => {
     session = send(session, type, wake)
     expect(session.phase).toBe('review')
     expect(session.timer.kind).toBe('work')
-    expect(session.timer.reviewElapsed).toBe(86400)
+    expect(session.timer.reviewElapsed).toBe(1)
     expect(session.rows[0]).toMatchObject({ status: 'pending', actual: null, prescriptionMet: false })
     expect(session.rows.filter(row => row.status === 'done')).toHaveLength(0)
     session = roundTrip(session)
     expect(() => validateSession(session)).not.toThrow()
-    expect(getSessionView(session, wake).elapsedSec).toBe(86400)
+    expect(getSessionView(session, wake)).toMatchObject({ elapsedSec: 1, observedExpiry: false })
     expect(send(session, 'RECONCILE', wake + 1000)).toBe(session)
     session = send(session, 'CONFIRM_REVIEW', wake + 2000, { actual: 20 })
     expect(session.rows[0]).toMatchObject({ status: 'done', actual: 20, prescriptionMet: false })
@@ -196,9 +197,9 @@ describe('observed foreground clock', () => {
     let wall = 100000, mono = 0
     const clock = createObservedClock({ wall: () => wall, monotonic: () => mono })
     let session = working({ ...assignment, drills: [{ ...assignment.drills[0], durationSec: 1 }] })
-    mono = 1500; wall = 101500; session = send(session, 'STOP', clock.now())
+    mono = 1500; wall = 101500; session = send(session, 'FINISH', clock.now())
     expect(session.rows[0].actual).toBe(1.5)
-    mono = 2000; wall = 102000; session = send(session, 'START', clock.now())
+    mono = 2000; wall = 102000; session = resumeSavedSession(session, clock.now())
     expect(session.phase).toBe('review')
     mono = 3000; wall = 43000; session = reconcile(session, clock)
     expect(session.timer.reviewElapsed).toBe(1.5)

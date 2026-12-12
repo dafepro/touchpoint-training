@@ -69,6 +69,9 @@ describe('unfinished practice checkpoints', () => {
     const saved = leave(session, 8000)
     const reopened = reopen(saved)
     expect(reopened.phase).toBe('review')
+    const legacy = { ...saved, continuation: { ...saved.continuation, elapsedSec: 7200 } }
+    expect(continuationDetail(legacy)).toContain('Review 1 sec')
+    expect(continuationDetail(reopen(legacy))).toContain('Review 1 sec')
     expect(reopened.timer.reviewElapsed).toBe(session.timer.reviewElapsed)
     expect(reopened.rows[0].actual).toBe(1.2)
     expect(act(reopened, 'CONFIRM_REVIEW', 601000, { actual: 1 }).rows[0].actual).toBe(1)

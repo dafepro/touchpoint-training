@@ -7,6 +7,8 @@ import PlayPauseIcon from './PlayPauseIcon.jsx'
 import { Button, formatClock } from './ui.jsx'
 import '../styles/playbook-workout.css'
 
+const afterRecording = { rest: 'rest', cooldown: 'cool down', finish: 'finish', 'next-set': 'continue', 'next-drill': 'continue' }
+
 // All work actions share one stable surface. Completing a set records actual
 // work; navigating or pausing never grants completion of the target.
 export default function PracticeActionDock({
@@ -20,6 +22,8 @@ export default function PracticeActionDock({
   drillCount = 1,
   finalRow,
   cooldownFollows,
+  recordDestination,
+  observedExpiry = false,
   sets = [],
   currentSetIndex = 0,
   phase,
@@ -72,7 +76,12 @@ export default function PracticeActionDock({
   const row = sets[currentSetIndex]
   const paused = ready ? row?.status === 'stopped' : rest ? restPaused : free && practicePaused
   const recordingReps = working && drill?.mode === 'reps'
-  const counting = recordingReps || review
+  const checkTime = review && !observedExpiry
+  const counting = recordingReps || checkTime
+  const countLimit = checkTime ? 86400 : 10000
+  const count = Number(actualValue)
+  const validCount = actualValue != null && String(actualValue).trim() !== '' && Number.isInteger(count) &&
+    count >= 0 && count <= countLimit
   const canStart = ready && !watch
   const playAction = canStart
     ? onPrimary
@@ -109,18 +118,26 @@ export default function PracticeActionDock({
   const partialTime = drill?.mode === 'time' && (
     (working && remainingSeconds > 0) || (recordPausedTime && row.actual < drill.durationSec)
   )
+  const recordingTime = drill?.mode === 'time' && (working || recordPausedTime || review)
+  const recording = recordingReps || recordingTime
+  const destination = recordDestination ?? (cooldownFollows ? 'cooldown' : finishesPractice ? 'finish' : drill?.restSec > 0 ? 'rest' : 'next-set')
+  const afterLog = afterRecording[destination]
+  const setSeconds = row?.target ?? drill?.durationSec ?? 0
+  const elapsedSeconds = recordPausedTime ? row.actual : Math.max(0, setSeconds - remainingSeconds)
+  const logValue = counting ? count : observedExpiry ? setSeconds : Math.floor(elapsedSeconds)
+  const logUnit = recordingReps ? (logValue === 1 ? 'rep' : 'reps') : 'sec'
+  const missingAmount = counting && !validCount
+  const logAmount = missingAmount ? (recordingReps ? 'Log reps' : 'Log seconds') : `Log ${logValue} ${logUnit}`
   const normalForwardLabel = complete
     ? finishLabel
     : rest
       ? primaryLabel || 'End rest'
-      : review
-        ? (standaloneDrill && finishesPractice ? finishLabel : 'Confirm time')
-        : watch
+      : watch
           ? 'Mark reviewed'
           : workForwardLabel
-  const nextLabel = recordingReps ? (standaloneDrill && finishesPractice ? 'Finish drill' : 'Done') : partialTime ? 'End set early' : normalForwardLabel
+  const nextLabel = recording ? (missingAmount ? logAmount : `${logAmount} & ${afterLog}`) : normalForwardLabel
   const forwardAction = recordPausedTime ? onRecordStopped : onPrimary
-  const nextEnabled = (!canStart || recordPausedTime) && !!forwardAction && !disabled
+  const nextEnabled = (!canStart || recordPausedTime) && !!forwardAction && !disabled && !missingAmount
   const requestForward = async () => {
     if (!partialTime) return forwardAction()
     if (working) {
@@ -128,10 +145,12 @@ export default function PracticeActionDock({
       const result = await onStop?.()
       const session = result?.activeSession
       if (session?.currentRowId !== row?.id || session?.phase !== 'ready') return
+      const stopped = session.rows.find(item => item.id === row.id)
+      if (stopped?.status !== 'stopped' || stopped.actual >= setSeconds) return
     }
     setConfirmRow(row.id)
   }
-  const canConfirm = confirmRow !== null && confirmRow === row?.id && recordPausedTime
+  const canConfirm = confirmRow !== null && confirmRow === row?.id && recordPausedTime && partialTime
   useEffect(() => {
     setConfirmRow(null)
   }, [row?.id])
@@ -153,7 +172,7 @@ export default function PracticeActionDock({
       : watch
         ? 'Video review'
         : review
-          ? 'Confirm time worked'
+          ? observedExpiry ? 'Timer finished' : 'Seconds to record'
           : free
             ? working
               ? practicePaused
@@ -169,9 +188,9 @@ export default function PracticeActionDock({
     ? 'Ready to save'
     : free || watch
       ? (standaloneDrill ? (watch ? 'Video review' : 'Self-paced') : `Drill ${drillIndex + 1} / ${drillCount}`)
-      : `${working ? 'WORK' : paused ? 'PAUSED' : 'READY'} · SET ${row?.setNumber || currentSetIndex + 1} / ${drill?.sets || 1}`
+      : `${review ? '' : working ? 'WORK · ' : paused ? 'PAUSED · ' : 'READY · '}SET ${row?.setNumber || currentSetIndex + 1} / ${drill?.sets || 1}`
   const changeCount = (delta) =>
-    onActualChange?.(String(Math.min(review ? 86400 : 10000, Math.max(0, Number(actualValue || 0) + delta))), delta)
+    onActualChange?.(String(Math.min(countLimit, Math.max(0, count + delta))), delta)
   const panel = (
     <section
       ref={panelRef}
@@ -184,13 +203,14 @@ export default function PracticeActionDock({
       data-athletic={(!watch && !rest && !complete) || undefined}
       data-phase={phase}
       data-reps={recordingReps || undefined}
+      data-recording={recording || undefined}
       aria-label={standaloneDrill ? 'Drill controls' : 'Practice controls'}
     >
       {fieldMode && (
         <div className="pb-field-banner">
           <p className="pb-field-phase" key={`${phase}-${paused}`}>
             {review
-              ? 'CHECK & RECORD'
+              ? observedExpiry ? 'TIME UP' : 'CHECK & RECORD'
               : rest
                 ? paused
                   ? 'REST PAUSED'
@@ -225,7 +245,7 @@ export default function PracticeActionDock({
               <button
                 type="button"
                 onClick={() => changeCount(-1)}
-                disabled={!onActualChange || Number(actualValue) <= 0}
+                disabled={!onActualChange || !validCount || count <= 0}
                 aria-label={review ? 'Subtract one second' : 'Subtract one repetition'}
               >
                 −
@@ -234,9 +254,10 @@ export default function PracticeActionDock({
                 <input
                   type="number"
                   min="0"
-                  max={review ? 86400 : 10000}
+                  max={countLimit}
                   inputMode="numeric"
                   aria-label={review ? 'Seconds actually completed' : 'Reps to record'}
+                  aria-invalid={!validCount || undefined}
                   value={actualValue ?? ''}
                   onChange={(event) => onActualChange?.(event.target.value)}
                   readOnly={!onActualChange}
@@ -246,7 +267,7 @@ export default function PracticeActionDock({
               <button
                 type="button"
                 onClick={() => changeCount(1)}
-                disabled={!onActualChange || Number(actualValue) >= (review ? 86400 : 10000)}
+                disabled={!onActualChange || !validCount || count >= countLimit}
                 aria-label={review ? 'Add one second' : 'Add one repetition'}
               >
                 +
@@ -265,16 +286,16 @@ export default function PracticeActionDock({
                 </strong>
               ) : (
                 <strong
-                  role="timer"
-                  aria-label={rest ? 'Rest time remaining' : free ? 'Time practiced' : 'Work time remaining'}
+                  role={observedExpiry && review ? undefined : 'timer'}
+                  aria-label={observedExpiry && review ? undefined : rest ? 'Rest time remaining' : free ? 'Time practiced' : 'Work time remaining'}
                 >
-                  {formatClock(seconds)}
+                  {formatClock(observedExpiry && review ? setSeconds : seconds)}
                 </strong>
               )}
             </div>
           )}
         </div>
-        {!counting && !complete && (!watch || rest) && (
+        {!counting && !review && !complete && (!watch || rest) && (
           <button
             className="qt-control-play"
             type="button"
@@ -315,8 +336,10 @@ export default function PracticeActionDock({
           aria-label={nextLabel}
           data-partial={partialTime || undefined}
         >
-          <Icon name={recordingReps ? 'check' : partialTime ? 'stop' : 'forward'} size={20} />
-          <span>{nextLabel}</span>
+          <Icon name={recording ? 'check' : 'forward'} size={20} />
+          {recording ? (
+            <span className="qt-log-label"><b>{logAmount}</b>{!missingAmount && <> <small>&amp; {afterLog}</small></>}</span>
+          ) : <span>{nextLabel}</span>}
         </button>
       </div>
       {handsFree && !complete && !review && (
@@ -335,7 +358,7 @@ export default function PracticeActionDock({
           <span className="pb-hands-free-switch" aria-hidden="true"><i /></span>
         </button>
       )}
-      {(rest || review || onUndo) && (
+      {(rest || checkTime || onUndo) && (
         <div className="qt-control-extras">
           {rest ? (
             <>
@@ -361,7 +384,7 @@ export default function PracticeActionDock({
                 +15s rest
               </button>
             </>
-          ) : review ? (
+          ) : checkTime ? (
             <button type="button" onClick={onReviewUnfinished} disabled={!onReviewUnfinished}>
               Keep unfinished
             </button>
@@ -389,14 +412,13 @@ export default function PracticeActionDock({
                   forwardAction()
                 }}
               >
-                Record {stoppedTime}
+                {nextLabel}
               </Button>
             </>
           )}
         >
           <p>{drill.title} · Set {row.setNumber || currentSetIndex + 1}</p>
-          <p><strong>{stoppedTime} of {formatClock(drill.durationSec)}</strong> completed.
-            {cooldownFollows ? ' Cooldown is next.' : finishesPractice ? ` Recording this set finishes your ${standaloneDrill ? 'drill' : 'practice'}.` : ''}</p>
+          <p><strong>{stoppedTime} of {formatClock(drill.durationSec)}</strong> completed.</p>
         </Dialog>
       )}
       {!recordingReps && (

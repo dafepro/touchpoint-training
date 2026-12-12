@@ -46,6 +46,8 @@ export default function PracticeView({
   sessionRows = [],
   nextDrill,
   finalRow,
+  observedExpiry = false,
+  recordDestination,
   onSelectDrill,
   onReviewDrill,
   sets = [],
@@ -313,7 +315,7 @@ export default function PracticeView({
                 : working
                   ? 'Practicing'
                   : review
-                    ? 'Check time'
+                    ? observedExpiry ? 'Timer finished' : 'Check time'
                     : phase === 'complete'
                       ? 'Complete'
                       : 'Ready'}
@@ -353,12 +355,11 @@ export default function PracticeView({
           className={`qt-set-panel${freeDrill || drill.mode === 'watch' ? ' qt-set-panel--simple' : ''}`}
           aria-label={reviewOnly ? 'Video review' : freeDrill ? 'Current drill' : 'Current set'}
         >
-          {review && (
+          {review && !observedExpiry && (
             <div className="qt-review">
               <h2>Confirm your time</h2>
               <p>
-                The countdown ended or was interrupted. Check the seconds you actually completed in the controls below
-                before recording this set.
+                The timer was interrupted. Enter the seconds you worked.
               </p>
             </div>
           )}
@@ -435,6 +436,8 @@ export default function PracticeView({
         drillIndex={drillIndex}
         drillCount={count}
         finalRow={finalRow}
+        observedExpiry={observedExpiry}
+        recordDestination={recordDestination}
         cooldownFollows={finalRow && !!prescribedCooldown(assignment)}
         sets={sets}
         currentSetIndex={currentSetIndex}
