@@ -308,13 +308,14 @@ export default function CoachView() {
     [error, setError] = useState(''),
     [signIn, setSignIn] = useState(false),
     [sending, setSending] = useState(false),
-    [submissionCount, setSubmissionCount] = useState(0)
+    [accepted, setAccepted] = useState(false)
   const [retrying, setRetrying] = useState(null)
   const [reviewId, setReviewId] = useState(null)
   const requestId = useRef(draft?.id || crypto.randomUUID()),
     live = useRef(true),
     initialized = useRef(false),
     focusComposer = useRef(false),
+    focusAfterSubmit = useRef(false),
     heading = useRef(null),
     briefField = useRef(null)
   useEffect(() => {
@@ -371,15 +372,16 @@ export default function CoachView() {
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [submissionCount])
+  }, [accepted])
   useLayoutEffect(() => {
-    if (!submissionCount || !heading.current) return
+    if (!focusAfterSubmit.current || !heading.current) return
+    focusAfterSubmit.current = false
     heading.current.focus({ preventScroll: true })
     heading.current.scrollIntoView({
       block: 'start',
       behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
     })
-  }, [submissionCount])
+  }, [accepted])
   useEffect(() => {
     try {
       if (brief || recipients.length || recipientDraft.address || recipientDraft.name)
@@ -437,7 +439,8 @@ export default function CoachView() {
       setRecipientDraft(emptyRecipient())
       requestId.current = crypto.randomUUID()
       setComposerOpen(false)
-      setSubmissionCount((count) => count + 1)
+      focusAfterSubmit.current = true
+      setAccepted((value) => !value)
     } catch (failure) {
       if (live.current) {
         setError(failure.message)
