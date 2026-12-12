@@ -408,6 +408,33 @@ test('leaving a standalone drill preserves the expanded library and resumes the 
   await expect(button(`Start ${title}`)).toHaveCount(1)
 })
 
+test('system Back freezes the drill timer and preserves recommendation order', async ({ page }) => {
+  const button = name => page.getByRole('button', { name, exact: true })
+  await button('Do one drill').click()
+  const rows = page.getByRole('region', { name: 'Drill library' }).locator('[data-drill-row]')
+  const order = () => rows.evaluateAll(items => items.map(item => item.dataset.drillRow))
+  await expect(button(`Start ${firstTitle}`)).toBeVisible()
+  const originalOrder = await order()
+  expect(originalOrder.length).toBeGreaterThan(2)
+  await button(`Start ${firstTitle}`).click()
+  const timer = page.getByRole('timer', { name: 'Time practiced' })
+  const seconds = async () => (await timer.innerText()).split(':').reduce((sum, value) => sum * 60 + Number(value), 0)
+  await expect.poll(seconds).toBeGreaterThan(0)
+  const before = await seconds()
+  await page.goBack()
+  await expect(button(`Resume ${firstTitle}`)).toBeVisible()
+  await expect.poll(order).toEqual(originalOrder)
+  await page.waitForTimeout(3200) // Time spent browsing must not be counted as drill work.
+  await button(`Resume ${firstTitle}`).click()
+  await expect(timer).toBeVisible()
+  const after = await seconds()
+  expect(after).toBeGreaterThanOrEqual(before)
+  expect(after - before).toBeLessThan(3)
+  await button('Finish drill').click()
+  await button('Try another drill').click()
+  await expect.poll(order).toEqual(originalOrder)
+})
+
 test('a whole practice containing one drill keeps practice controls and its normal recap', async ({ page }) => {
   const plan = structuredClone(catalog)
   plan.assignments[0].drills = [plan.assignments[0].drills[0]]

@@ -5,16 +5,15 @@ import { Button, EmptyState, countLabel } from '../components/ui.jsx'
 import Dialog from '../components/Dialog.jsx'
 import Icon from '../components/Icon.jsx'
 import { hasDemonstration, orderDrillsByVideo } from '../domain/drill-library.js'
-import { isActiveStandaloneDrill, isDrillSelected, drillSelectionKey, toggleDrillSelection, drillSetup, drillMatchesSearch, skillLabel } from '../domain/drill-selection.js'
+import { initialDrillBrowse, isActiveStandaloneDrill, isDrillSelected, drillSelectionKey, toggleDrillSelection, drillSetup, drillMatchesSearch, skillLabel } from '../domain/drill-selection.js'
 
 const quickSkills = ['futbol:agility', 'futbol:passing', 'futbol:ball-control']
 const sortedSkills = Object.keys(SKILL_REGISTRY).sort((a, b) => skillLabel(a).localeCompare(skillLabel(b)))
-const initialBrowse = { limit: 12, search: '', focus: '', setting: '', strategy: 'balanced', videoOnly: false, videoOrder: 'first' }
 const emptyDraft = { title: '', drills: [] }
 
-export default function BuildPracticeView({ draft = emptyDraft, onChange, library, history = [], activeSession, browseState, onBrowseChange, onPreview, onSelect, onStart, onCustom, disabled = false }) {
-  const [localBrowse, setLocalBrowse] = useState(initialBrowse)
-  const browse = { ...initialBrowse, ...(browseState || localBrowse) }
+export default function BuildPracticeView({ draft = emptyDraft, onChange, library, history = [], activeSession, browseState, onBrowseChange, returnOrder, onPreview, onSelect, onStart, onCustom, disabled = false }) {
+  const [localBrowse, setLocalBrowse] = useState(initialDrillBrowse)
+  const browse = { ...initialDrillBrowse, ...(browseState || localBrowse) }
   const setBrowse = onBrowseChange || setLocalBrowse
   const { limit, search, focus, setting, strategy, videoOnly, videoOrder } = browse
   const rankingDraft = useRef(draft.drills)
@@ -26,10 +25,16 @@ export default function BuildPracticeView({ draft = emptyDraft, onChange, librar
   const [announcement, setAnnouncement] = useState('')
   const searchInput = useRef(null)
   const playableOnly = Boolean(onStart)
-  const suggestions = useMemo(() => orderDrillsByVideo(rankTrainingDrills(library.map((drill, index) => ({ candidateId: `library-${index}`, drill })), {
+  const ranked = useMemo(() => orderDrillsByVideo(rankTrainingDrills(library.map((drill, index) => ({ candidateId: `library-${index}`, drill })), {
     now: Date.now(), history, activeSession, strategy, plannedDrills: rankingDraft.current,
     requiredTags: focus ? [focus] : [], context: setting ? { setting } : {}
   }).filter(({ drill }) => (!playableOnly || drill.mode !== 'watch') && drillMatchesSearch(drill, search)), videoOnly ? 'only' : videoOrder), [videoOrder, videoOnly, library, history, activeSession, strategy, focus, setting, search, playableOnly])
+  const suggestions = useMemo(() => {
+    if (!returnOrder?.length) return ranked
+    const positions = new Map(returnOrder.map((id, index) => [id, index]))
+    return [...ranked].sort((a, b) =>
+      (positions.get(a.drill.id) ?? positions.size) - (positions.get(b.drill.id) ?? positions.size))
+  }, [ranked, returnOrder])
   const reset = (clearSearch = false) => {
     rankingDraft.current = draft.drills
     setBrowse(current => ({

@@ -109,7 +109,7 @@ Phone walkthroughs saved a mix, swapped its middle drill, saved the edited mix, 
 
 ## Item 15 verification
 
-At 320 and 390 pixels wide, the player can start Two-cone control from Do one drill, leave during the drill, resume it, reload the player and finish. Reloading the recap keeps Try another drill available. Returning restores the library query, video filter and selected row. A second walkthrough covered a longer list, its sort order, expanded results and scroll position. A practice created with only one drill retained its practice start, resume and completion actions.
+At 320 and 390 pixels wide, the player can start Two-cone control from Do one drill, leave during the drill, resume it, reload the player and finish. Reloading the recap keeps Try another drill available. Returning restores the library query, video filter and selected row. A second walkthrough covered an expanded list, scroll position and keyboard focus. Starting a drill changed its recommendation rank, so the return check also verifies that the visible rows keep their order. A practice created with only one drill retained its practice start, resume and completion actions.
 
 ## Visual checks across the backlog
 

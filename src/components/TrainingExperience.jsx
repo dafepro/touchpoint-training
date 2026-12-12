@@ -5,7 +5,7 @@ import PracticeShare from './PracticeShare.jsx'
 import PracticeImport from './PracticeImport.jsx'
 import { readPracticeCode } from '../domain/practice-code.js'
 import { practiceKey } from '../domain/practice-favorites.js'
-import { isActiveStandaloneDrill, isDrillSelected, toggleDrillSelection, draftMatchesPractice } from '../domain/drill-selection.js'
+import { initialDrillBrowse, isActiveStandaloneDrill, isDrillSelected, toggleDrillSelection, draftMatchesPractice } from '../domain/drill-selection.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import DrillDemonstration from './DrillDemonstration.jsx'
@@ -95,16 +95,7 @@ function TrainingExperienceView({
   const [message, setMessage] = useState('')
   const [gallery, setGallery] = useState('loading')
   const importInput = useRef(null)
-  const [browseState, setBrowseState] = useState({
-    section: 'drills',
-    limit: 12,
-    search: '',
-    focus: '',
-    setting: '',
-    strategy: 'balanced',
-    videoOnly: false,
-    videoOrder: 'first'
-  })
+  const [browseState, setBrowseState] = useState({ section: 'drills', ...initialDrillBrowse })
   const drillBrowser = useDrillBrowser(databaseName, route === 'drills')
   const [draft, setDraft] = useState({ id: null, title: '', note: '', drills: [] })
   const draftCreated = useRef(false)
@@ -687,7 +678,10 @@ function TrainingExperienceView({
   const practiceFinder = (
     <PracticeFinder
       onMix={() => openWorkspace('random')}
-      onBrowse={() => navigate('drills')}
+      onBrowse={() => {
+        drillBrowser.freshVisit()
+        navigate('drills')
+      }}
       disabled={readOnly || starting}
     />
   )
@@ -840,7 +834,8 @@ function TrainingExperienceView({
                   history={progress.sessions}
                   activeSession={active}
                   browseState={drillBrowser.browse}
-                  onBrowseChange={drillBrowser.setBrowse}
+                  onBrowseChange={drillBrowser.changeBrowse}
+                  returnOrder={drillBrowser.order.current}
                   onPreview={previewDrill}
                   onStart={startSingleDrill}
                   disabled={readOnly || starting}

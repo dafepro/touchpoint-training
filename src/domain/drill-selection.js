@@ -1,6 +1,10 @@
 import { canonicalSkillTags } from './metadata.js'
 import { hasDemonstration } from './drill-library.js'
 
+export const initialDrillBrowse = Object.freeze({
+  limit: 12, search: '', focus: '', setting: '', strategy: 'balanced', videoOnly: false, videoOrder: 'first'
+})
+
 // Prescriptions and instance IDs can change while the underlying drill stays the same.
 export const drillSelectionKey = (drill) => JSON.stringify([drill.media.id, drill.title, drill.instructions])
 // Standalone playback, unlike adding a drill to a plan, must match the target
