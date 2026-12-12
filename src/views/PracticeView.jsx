@@ -1,9 +1,12 @@
-import { demonstrationThumbnail, isYouTubeMedia } from '../domain/demonstration.js'
-import { useEffect, useRef, useState } from 'react'
+import { isYouTubeMedia } from '../domain/demonstration.js'
+import { hasDemonstration } from '../domain/drill-library.js'
+import { movementSequence } from '../domain/movement-sequence.js'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import useHandsFreeSets from '../controllers/useHandsFreeSets.js'
 import Icon from '../components/Icon.jsx'
 import DrillDemonstration from '../components/DrillDemonstration.jsx'
+import MovementFrame from '../components/MovementFrame.jsx'
 import { prescribedCooldown } from '../domain/practice-timing.js'
 import PracticeCooldown from '../components/PracticeCooldown.jsx'
 import PracticeWarmup from '../components/PracticeWarmup.jsx'
@@ -89,6 +92,9 @@ export default function PracticeView({
   const freeDrill = drill?.mode === 'practice'
   const demoKey = `${assignment?.id}:${assignment?.revision}:${drill?.id}`
   const demoVideo = useRef(null)
+  const firstPose = useMemo(() => movementSequence(drill)[0]?.pose, [drill])
+  const hosted = !!drill && hasDemonstration(drill) && !isYouTubeMedia(drill.media)
+  const showMovement = !!firstPose || (!!drill && hasDemonstration(drill))
   const count = drillCount || assignment?.drills?.length || 1
   const [help, setHelp] = useState(null)
   const [fieldMode, setFieldMode] = useState(false)
@@ -123,7 +129,10 @@ export default function PracticeView({
   useEffect(() => {
     if (showDemo || showGuide) pauseForHelp()
   }, [showDemo, showGuide, phase, practicePaused, restPaused])
-  const openDemo = () => {
+  const openDemo = event => {
+    // Safari touch activation leaves focus on the previous input. Give the
+    // dialog its actual return target before it opens.
+    event.currentTarget.focus({ preventScroll: true })
     pauseForHelp()
     flushSync(() => setHelp({ key: demoKey, type: 'demo' }))
     demoVideo.current?.play()?.catch(() => {})
@@ -261,23 +270,17 @@ export default function PracticeView({
           <div className="qt-drill-heading">
             <h1>{drill.title}</h1>
           </div>
-          {drill.media?.status === 'approved' && (
+          {showMovement && (
             <button
               className="pb-demo-compact"
               type="button"
-              aria-label="Watch demonstration"
+              aria-label={hosted ? 'Watch demonstration' : 'Show movement'}
               aria-haspopup="dialog"
               aria-expanded={showDemo}
               onClick={openDemo}
             >
               <span className="qt-demo-thumb" aria-hidden="true">
-                {isYouTubeMedia(drill.media) ? (
-                  <>
-                    <Icon name="ball" size={22} />
-                    <img key={demonstrationThumbnail(drill.media)} src={demonstrationThumbnail(drill.media)} alt=""
-                      onError={event => { event.currentTarget.hidden = true }} />
-                  </>
-                ) : (
+                {hosted ? (
                   <video
                     src={`${drill.media.path}#t=0.1`}
                     muted
@@ -286,12 +289,12 @@ export default function PracticeView({
                     tabIndex="-1"
                     aria-hidden="true"
                   />
-                )}
+                ) : firstPose ? <MovementFrame pose={firstPose} /> : <Icon name="clipboard" size={24} />}
                 <span>
-                  <Icon name="play" size={16} />
+                  <Icon name={hosted ? 'play' : 'expand'} size={16} />
                 </span>
               </span>
-              <span>Watch demo</span>
+              <span>{hosted ? 'Watch demo' : 'Show movement'}</span>
             </button>
           )}
         </div>
@@ -335,6 +338,7 @@ export default function PracticeView({
           <Dialog title={drill.title} className="qt-video-dialog pb-demo-dialog" onClose={() => setHelp(null)}>
             <DrillDemonstration
               playerRef={demoVideo}
+              drill={drill}
               media={drill.media}
               title={drill.title}
               autoPlay
@@ -342,7 +346,7 @@ export default function PracticeView({
               onPlaybackError={onMediaError}
             />
             {(freeDrill || drill.mode === 'time' || rest) && (
-              <p className="pb-demo-paused-note">Work is paused. Close this video, then tap Resume when ready.</p>
+              <p className="pb-demo-paused-note">Work is paused. Close when you’re ready to resume.</p>
             )}
           </Dialog>
         )}

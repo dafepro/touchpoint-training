@@ -1,4 +1,4 @@
-import { test, expect, catalog, firstTitle, repsTitle, noHorizontalOverflow } from './fixtures.js'
+import { test, expect, catalog, firstTitle, repsTitle, capture, noHorizontalOverflow } from './fixtures.js'
 
 async function openMix(page) {
   await page.getByRole('button', { name: 'Find a practice', exact: true }).click()
@@ -14,6 +14,62 @@ async function pickFocus(page, trigger, skill) {
   await picker.getByRole('button', { name: skill, exact: true }).click()
   await expect(picker).toHaveCount(0)
 }
+
+test('Home offers three playable soccer skills and a balanced pick without opening settings', async ({ page }, testInfo) => {
+  const proposal = await openMix(page)
+  const start = proposal.getByRole('button', { name: 'Start this practice', exact: true })
+  await expect(page.getByRole('heading', { name: 'Find a practice', exact: true })).toBeVisible()
+  for (const skill of ['Dribbling', 'Passing', 'Pick for me', 'Shooting']) {
+    const pick = page.getByRole('button', { name: skill, exact: true })
+    await pick.click()
+    await expect(pick).toHaveAttribute('aria-pressed', 'true')
+    if (skill !== 'Pick for me') {
+      await expect(proposal.getByRole('heading', { name: skill + ' mix', exact: true })).toBeVisible()
+      await expect(proposal.getByRole('status')).toContainText(new RegExp(skill, 'i'))
+    }
+    const requirements = proposal.getByRole('group', { name: 'Practice requirements' })
+    await expect(requirements.getByRole('paragraph').first()).toHaveText(/\b(?:min|sec|self-paced)\b/i)
+    await expect(requirements).toContainText(/ball|cones|goal|wall|ladder|no equipment/i)
+    await expect(start).toBeEnabled()
+    await noHorizontalOverflow(page)
+  }
+  const first = await proposal.locator('.pb-drill-name strong').first().innerText()
+  await capture(page, testInfo, 'choose-soccer-skill')
+  await start.click()
+  await expect(page.getByRole('heading', { name: first, exact: true, level: 1 })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Practice controls' })).toHaveAttribute('data-phase', 'working')
+})
+
+test('a player can accept the actual rectangular shooting space directly and see the gear before starting', async ({ page }) => {
+  const plan = structuredClone(catalog)
+  const shot = plan.assignments[0].drills[0]
+  Object.assign(shot, { title: 'Finish through the gate', mode: 'time', durationSec: 60 })
+  shot.metadata.tags = ['futbol:shooting']
+  shot.metadata.requirements.space = { lengthM: 12, widthM: 8 }
+  shot.metadata.requirements.equipment = ['ball', 'cones']
+  plan.assignments[0].drills = [shot]
+  plan.assignments.length = 1
+  await page.route('**/api/catalog', route => route.fulfill({ json: plan }))
+  await page.reload()
+  const button = name => page.getByRole('button', { name, exact: true })
+  const proposal = await openMix(page)
+  const setup = page.getByRole('button', { name: /Your setup/ })
+  await setup.click()
+  await page.getByRole('checkbox', { name: 'Only drills with a demonstration' }).check()
+  await page.getByRole('checkbox', { name: 'cones', exact: true }).check()
+  await page.getByRole('combobox', { name: 'Clear space', exact: true }).selectOption('3')
+  await setup.click()
+  await button('Shooting').click()
+  await expect(page.getByRole('region', { name: 'No matching drills' })).toBeVisible()
+  await expect(proposal).toHaveCount(0)
+  await button('Use 12 × 8 m').click()
+  await expect(proposal).toContainText(shot.title)
+  await expect(proposal).toContainText('12 × 8 m')
+  await expect(proposal).toContainText(/cones/i)
+  await expect(proposal).toContainText(/1 min/i)
+  await proposal.getByRole('button', { name: 'Start this practice', exact: true }).click()
+  await expect(page.getByRole('heading', { name: shot.title, level: 1 })).toBeVisible()
+})
 
 test('a player sees which drills train their focus and the time to allow before starting', async ({ page }) => {
   const plan = structuredClone(catalog)
@@ -32,7 +88,7 @@ test('a player sees which drills train their focus and the time to allow before 
   await setup.click()
   await page.getByRole('checkbox', { name: 'Only drills with a demonstration' }).check()
   await setup.click()
-  const chooseFocus = page.getByRole('button', { name: 'Choose focus', exact: true })
+  const chooseFocus = page.getByRole('button', { name: 'More skills', exact: true })
   const drillNames = proposal.locator('.pb-drill-name strong')
   const initialDrills = await drillNames.allTextContents()
   await chooseFocus.focus()
@@ -40,9 +96,10 @@ test('a player sees which drills train their focus and the time to allow before 
   const focusOptions = page.getByRole('dialog', { name: 'Choose focus' })
   await expect(focusOptions).toBeVisible()
   await expect(focusOptions.getByRole('button', { name: 'Endurance', exact: true })).toHaveCount(0)
-  await focusOptions.getByRole('button', { name: 'More skills' }).click()
+  await focusOptions.getByRole('button', { name: 'All other skills' }).click()
   await expect(focusOptions.getByRole('button', { name: 'Endurance', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
+  await expect(focusOptions).toHaveCount(0)
   await expect(chooseFocus).toBeFocused()
   await expect(drillNames).toHaveText(initialDrills)
   await pickFocus(page, chooseFocus, 'Ball control')
@@ -86,8 +143,9 @@ test('a player can change the focus or fix their setup when no focused drill fit
   await setup.click()
   await page.getByRole('checkbox', { name: 'Only drills with a demonstration' }).check()
   await page.getByRole('combobox', { name: 'How many drills?' }).selectOption('1')
+  await page.getByRole('combobox', { name: 'Clear space' }).selectOption('12')
   await setup.click()
-  await pickFocus(page, button('Choose focus'), 'First touch')
+  await pickFocus(page, button('More skills'), 'First touch')
   await expect(page.getByText('No matching drills', { exact: true })).toBeVisible()
   await expect(page.getByRole('region', { name: 'No matching drills' })).toContainText(/wall/i)
   await expect(proposal).toHaveCount(0)
@@ -96,7 +154,7 @@ test('a player can change the focus or fix their setup when no focused drill fit
   await pickFocus(page, button('Change focus'), 'Ball control')
   await expect(proposal).toContainText(firstTitle)
   await expect(proposal.getByText('Self-paced', { exact: true }).first()).toBeVisible()
-  await pickFocus(page, button('Change focus, Ball control'), 'First touch')
+  await pickFocus(page, button('More skills, Ball control'), 'First touch')
   await button('Change setup').click()
   await expect(page.getByRole('checkbox', { name: 'Only drills with a demonstration' })).toBeChecked()
   await page.getByRole('checkbox', { name: 'wall', exact: true }).check()
@@ -136,7 +194,7 @@ async function openVideoMix(page, candidates) {
   await setup.click()
   await page.getByRole('checkbox', { name: 'Only drills with a demonstration' }).check()
   await setup.click()
-  await pickFocus(page, page.getByRole('button', { name: 'Choose focus', exact: true }), 'Ball control')
+  await pickFocus(page, page.getByRole('button', { name: 'More skills', exact: true }), 'Ball control')
   await expect(proposal.getByRole('heading', { name: 'Ball control mix' })).toBeVisible()
   return proposal
 }

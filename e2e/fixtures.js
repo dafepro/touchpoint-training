@@ -151,6 +151,16 @@ export const test = base.extend({
 })
 export { expect }
 
+export async function blockYouTube(page) {
+  const blocked = []
+  const host = /(?:^|\.)(?:youtube\.com|youtube-nocookie\.com|ytimg\.com|googlevideo\.com|youtubei\.googleapis\.com|ggpht\.com)$/
+  await page.route(url => host.test(url.hostname), route => {
+    blocked.push(route.request().url())
+    return route.abort('blockedbyclient')
+  })
+  return blocked
+}
+
 export async function capture(page, testInfo, name) {
   await page.waitForFunction(() =>
     document

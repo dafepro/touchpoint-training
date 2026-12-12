@@ -274,7 +274,7 @@ test('random practice respects available space, equipment and video requirements
   await page.getByRole('checkbox', { name: 'Only drills with a demonstration', exact: true }).check()
   await page.getByRole('combobox', { name: 'Clear space', exact: true }).selectOption('3')
   await expect(page.getByText('Try another setup', { exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Start this practice', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Start this practice', exact: true })).toHaveCount(0)
   await page.getByRole('combobox', { name: 'Clear space', exact: true }).selectOption('6')
   const proposal = page.getByRole('region', { name: 'Random practice proposal' })
   const names = proposal.locator('.pb-drill-name strong')

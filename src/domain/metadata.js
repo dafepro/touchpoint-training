@@ -1,5 +1,6 @@
 // Versioned editorial labels, not a measure of skill, mastery, recovery or safety.
 export const SKILL_REGISTRY_VERSION = 1
+export const MAX_EQUIPMENT = 16
 export const SKILL_REGISTRY = Object.freeze({
   'futbol:agility': Object.freeze([]),
   'futbol:endurance': Object.freeze(['futbol:stamina']),
@@ -52,7 +53,7 @@ export function validateDrillMetadata(metadata) {
     const requirements = metadata.requirements
     object(requirements, 'Context requirements', ['settings', 'equipment', 'participants', 'space'])
     if (requirements.settings !== undefined) labelList(requirements.settings, 'Settings', 8)
-    if (requirements.equipment !== undefined) labelList(requirements.equipment, 'Equipment')
+    if (requirements.equipment !== undefined) labelList(requirements.equipment, 'Equipment', MAX_EQUIPMENT)
     if (requirements.participants !== undefined) {
       const participants = requirements.participants
       object(participants, 'Participant requirements', ['min', 'max', 'roles'])
@@ -75,7 +76,7 @@ export function canonicalSkillTags(metadata) {
 export function validateTrainingContext(context) {
   object(context, 'Training context', ['setting', 'equipment', 'participants', 'space'])
   if (context.setting !== undefined) normalizeTrainingTag(context.setting)
-  if (context.equipment !== undefined) labelList(context.equipment, 'Available equipment')
+  if (context.equipment !== undefined) labelList(context.equipment, 'Available equipment', MAX_EQUIPMENT)
   if (context.participants !== undefined) {
     object(context.participants, 'Available participants', ['count', 'roles'])
     count(context.participants.count, 'Participant count', 1)

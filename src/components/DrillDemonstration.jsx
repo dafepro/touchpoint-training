@@ -5,11 +5,67 @@ import Icon from './Icon.jsx'
 import PlayPauseIcon from './PlayPauseIcon.jsx'
 import Reveal from './Reveal.jsx'
 import { formatClock } from './ui.jsx'
+import { hasDemonstration } from '../domain/drill-library.js'
+import { movementSequence } from '../domain/movement-sequence.js'
+import MovementFrame from './MovementFrame.jsx'
+import '../styles/movement-sequence.css'
 
 const loopClock = seconds => { const tenths = Math.round(seconds * 10); return `${formatClock(Math.floor(tenths / 10))}.${tenths % 10}` }
 
-// Only an approved, resolved first-party URL enters this component. It never discovers media.
-export default function DrillDemonstration({ media, title, workActive = false, autoPlay = false, playerRef, sample = false, onPlaybackError }) {
+export default function DrillDemonstration(props) {
+  if (!props.drill) return <VideoDemonstration {...props} />
+  const { drill } = props
+  return <MovementDemonstration key={JSON.stringify([drill.id, drill.media?.id, drill.media?.status])}
+    {...props} media={drill.media} title={drill.title} />
+}
+
+// The device can always open the coach's directions. External footage is only
+// requested when the player explicitly chooses it.
+function MovementDemonstration({ drill, onPlaybackError, ...playback }) {
+  const available = hasDemonstration(drill)
+  const [videoOpen, setVideoOpen] = useState(available && !isYouTubeMedia(drill.media))
+  const [requested, setRequested] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const formatButton = useRef(null)
+  useEffect(() => {
+    if ((requested || failed) && document.activeElement === document.body)
+      formatButton.current?.focus({ preventScroll: true })
+  }, [videoOpen, failed, requested])
+  const steps = movementSequence(drill)
+  function videoFailed() {
+    setFailed(true)
+    setVideoOpen(false)
+    onPlaybackError?.()
+  }
+  const switcher = available && (
+    <button ref={formatButton} type="button" className={videoOpen ? 'qt-video-steps' : undefined}
+      aria-label={videoOpen ? 'Movement steps' : undefined} onClick={() => {
+      setFailed(false)
+      setRequested(true)
+      setVideoOpen(!videoOpen)
+    }}>
+      <Icon name={videoOpen ? 'clipboard' : failed ? 'replay' : 'play'} size={16} />
+      {videoOpen ? 'Steps' : failed ? 'Retry video' : 'Play video'}
+    </button>
+  )
+  if (videoOpen) return <VideoDemonstration {...playback} autoPlay={requested || playback.autoPlay}
+    stepsControl={switcher} onPlaybackError={videoFailed} />
+  return <>
+    <div className="qt-demo-format"><h3>Movement steps</h3>{switcher}</div>
+    {failed && <p className="qt-demo-error" role="status">Video could not play</p>}
+    <section className="qt-movement-sequence" aria-label="Movement steps">
+      {steps.length ? <ol>{steps.map(({ text, pose }, index) => (
+        <li key={index} data-illustrated={pose ? true : undefined}>
+          {pose && <div className="qt-movement-art"><MovementFrame pose={pose} /></div>}
+          <div className="qt-movement-step"><span aria-hidden="true">{index + 1}</span><p>{text}</p></div>
+        </li>
+      ))}</ol> : <p>Movement steps haven’t been added for this drill.</p>}
+    </section>
+  </>
+}
+
+// Only approved footage enters this player. It never discovers media.
+function VideoDemonstration({ media, title, workActive = false, autoPlay = false, playerRef, sample = false, onPlaybackError, stepsControl }) {
   const playerFrame = useRef(null)
   const localVideo = useRef(null)
   const video = playerRef || localVideo
@@ -121,7 +177,7 @@ export default function DrillDemonstration({ media, title, workActive = false, a
         {media?.captions && <track kind="captions" src={media.captions} srcLang={media.captionLanguage || 'en'} label="Captions" default />}
       </video>}
       {available && youtube && <YouTubeVideo key={`${src}:${videoAttempt}`} videoId={media.youtubeId} portrait={media.portrait} clipStartSec={media.clipStartSec} clipEndSec={media.clipEndSec} mediaRef={video} title={title} autoPlay={autoPlay} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={ended} onError={failed} onLoadedMetadata={loaded} onCanPlay={() => setLoading(false)} onWaiting={() => setLoading(true)} onPlaying={() => setLoading(false)} onTimeUpdate={repeatTime} />}
-      {available && !error && <div className="qt-video-overlay-tools">{media?.captions && <button type="button" aria-label={captions ? 'Hide captions' : 'Show captions'} aria-pressed={captions} onClick={toggleCaptions}>CC</button>}<button type="button" aria-label={fullscreen ? 'Exit fullscreen' : 'View video fullscreen'} onClick={toggleFullscreen}><Icon name="expand" size={18} /></button></div>}
+      {available && !error && <div className="qt-video-overlay-tools">{stepsControl}{media?.captions && <button type="button" aria-label={captions ? 'Hide captions' : 'Show captions'} aria-pressed={captions} onClick={toggleCaptions}>CC</button>}<button type="button" aria-label={fullscreen ? 'Exit fullscreen' : 'View video fullscreen'} onClick={toggleFullscreen}><Icon name="expand" size={18} /></button></div>}
       {(!available || error) && <div className="qt-media-unavailable"><div className="qt-pitch" aria-hidden="true"><i /><span /></div><span className="qt-media-symbol"><Icon name={error ? 'warning' : 'video'} size={28} /></span><strong>{error ? 'Video could not play' : sample ? 'Sample demonstration' : 'Demonstration unavailable'}</strong><p>{error ? 'Your practice progress is still here.' : sample ? 'Approved trainer footage will appear here.' : media?.status === 'revoked' ? 'This demonstration is no longer available.' : 'Read the instructions below while the video is unavailable.'}</p>{error && <button className="qt-media-retry" type="button" onClick={retry}>Retry video</button>}</div>}
       {loading && !error && <span className="qt-media-loading" role="status">Loading video…</span>}
       {!available && <span className="qt-media-type">{sample ? 'Sample · no footage' : 'No video'}</span>}

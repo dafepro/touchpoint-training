@@ -82,7 +82,7 @@ describe('instruction-first drill previews', () => {
     expect(html).toContain('Watch demonstration')
     expect(html).not.toContain('<video')
     const written = renderToStaticMarkup(<DrillPreview drill={{ ...drill, media: { status: 'unavailable' } }} />)
-    expect(written).toContain('Written instructions')
+    expect(written).toContain('Show movement')
     expect(written).not.toContain('qt-media-frame')
   })
 })

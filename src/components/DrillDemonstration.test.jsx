@@ -56,3 +56,56 @@ describe('demonstration mute intent', () => {
     expect(button('Unmute video')).toBeTruthy()
   })
 })
+
+describe('movement help without external video', () => {
+  const drill = {
+    id: 'bridges', title: 'Glute bridges', mode: 'reps', sets: 1, reps: 10,
+    instructions: 'Lie on your back with feet flat. Raise your hips, hold for 3 seconds, then lower slowly.',
+    media: { id: 'youtube-ABCDEFGHIJK', provider: 'youtube', youtubeId: 'ABCDEFGHIJK', status: 'approved' }
+  }
+
+  it('opens the illustrated movement immediately and makes the source video optional', () => {
+    const { container } = render(<DrillDemonstration drill={drill} autoPlay />)
+    expect(screen.getByRole('region', { name: 'Movement steps' })).toBeTruthy()
+    expect(screen.getAllByRole('listitem')).toHaveLength(3)
+    expect(container.querySelectorAll('.qt-movement-art svg')).toHaveLength(3)
+    expect(container.querySelector('iframe, video, img[src]')).toBeNull()
+    expect(screen.getByText(/hold for 3 seconds/i)).toBeTruthy()
+    expect(button('Play video')).toBeTruthy()
+  })
+
+  it('shows the authored steps and a working retry if approved hosted footage fails', () => {
+    const failed = vi.fn()
+    const { container } = render(<DrillDemonstration drill={{ ...drill, media }} onPlaybackError={failed} />)
+    const hosted = container.querySelector('video')
+    expect(hosted?.getAttribute('src')).toBe(media.path)
+    fireEvent.error(hosted)
+    expect(screen.getByRole('region', { name: 'Movement steps' })).toBeTruthy()
+    expect(screen.getByText('Video could not play')).toBeTruthy()
+    expect(failed).toHaveBeenCalledTimes(1)
+    fireEvent.click(button('Retry video'))
+    expect(container.querySelector('video')?.getAttribute('src')).toBe(media.path)
+    fireEvent.click(button('Movement steps'))
+    expect(container.querySelector('video')).toBeNull()
+  })
+
+  it('keeps the local instructions for unfamiliar or revoked footage without a guessed illustration', () => {
+    const unfamiliar = {
+      ...drill, title: 'Coach combination', instructions: 'Turn after the third touch. Pass with your left foot.',
+      media: { ...drill.media, status: 'revoked' }
+    }
+    const { container } = render(<DrillDemonstration drill={unfamiliar} />)
+    expect(screen.getByText('Turn after the third touch.')).toBeTruthy()
+    expect(screen.getByText('Pass with your left foot.')).toBeTruthy()
+    expect(container.querySelector('.qt-movement-art, iframe, video')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Play video' })).toBeNull()
+  })
+
+  it('still waits for an explicit video request when only credits were supplied', () => {
+    const reference = { ...drill, title: 'Coach reference', instructions: 'Demonstration: Coach footage.' }
+    const { container } = render(<DrillDemonstration drill={reference} autoPlay />)
+    expect(screen.getByText('Movement steps haven’t been added for this drill.')).toBeTruthy()
+    expect(button('Play video')).toBeTruthy()
+    expect(container.querySelector('iframe, video, img[src]')).toBeNull()
+  })
+})

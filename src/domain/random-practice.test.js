@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_RANDOM_CONTEXT, generateRandomPractice, mixReplacementOptions, replaceMixDrill } from './random-practice.js'
+import { DEFAULT_RANDOM_CONTEXT, generateRandomPractice, mixReplacementOptions, replaceMixDrill, suggestPractice } from './random-practice.js'
 import { standardDrills } from './standard-workouts.js'
 import { drillFeasibility } from './metadata.js'
 import { createSession } from './session.js'
@@ -141,8 +141,6 @@ describe('random practice proposals', () => {
   it('only suggests settings the player can select, preferring the closest realistic match', () => {
     const tag = 'futbol:passing'
     const unavailable = [
-      sample('mat', tag, { equipment: ['mat'] }),
-      sample('large', tag, { space: { lengthM: 25, widthM: 6 } }),
       sample('three', tag, { participants: { min: 3, roles: [] } }),
       sample('role', tag, { participants: { min: 2, roles: ['keeper'] } }),
     ]
@@ -151,6 +149,49 @@ describe('random practice proposals', () => {
     const wall = sample('wall', tag, { equipment: ['wall'] })
     const severalChanges = sample('indoor-wall', tag, { equipment: ['wall'], settings: ['indoor'] })
     expect(() => mix([...unavailable, severalChanges, wall])).toThrow('One passing drill fits if you have a wall.')
+  })
+
+  it.each(['shooting', 'dribbling', 'passing'])('offers a playable %s mix before a player has specified their space', skill => {
+    const result = suggestPractice(standardDrills(), { focusSkills: [`futbol:${skill}`], seed: 'skill-first' })
+    expect(result.focusDrillIds.length).toBeGreaterThan(0)
+    expect(result.assignment.drills.every(drill => !drillFeasibility(drill, result.context).issues.length)).toBe(true)
+  })
+
+  it('keeps a player-selected footprint and offers exact, usable setup changes', () => {
+    const drill = sample('shoot', 'futbol:shooting', { equipment: ['ball', 'goal'], space: { lengthM: 12, widthM: 8 } })
+    const preferences = { focusSkills: ['futbol:shooting'], seed: 'tight-space' }
+    let failure
+    try { suggestPractice([drill], { ...preferences, context: DEFAULT_RANDOM_CONTEXT }) } catch (error) { failure = error }
+    expect(failure.code).toBe('no-focus-match')
+    const [choice] = failure.alternatives
+    expect(choice.context.space).toEqual({ lengthM: 12, widthM: 8 })
+    expect(choice.context.equipment).toContain('goal')
+    expect(choice.label).toContain('12 × 8 m')
+    expect(suggestPractice([drill], { ...preferences, context: choice.context }).assignment.drills[0].title).toBe(drill.title)
+  })
+
+  it('offers a full outdoor rectangle from a matching drill even beyond the starter space presets', () => {
+    const shot = sample('long-shot', 'futbol:shooting', { settings: ['outdoor'], space: { lengthM: 15, widthM: 25 }, equipment: ['ball', 'markers'] })
+    const pass = sample('short-pass', 'futbol:passing', { space: { lengthM: 8, widthM: 6 } })
+    const options = { focusSkills: ['futbol:shooting'], context: { ...DEFAULT_RANDOM_CONTEXT, setting: 'indoor' } }
+    let failure
+    try { suggestPractice([shot, pass], options) } catch (error) { failure = error }
+    expect(failure.alternatives).toHaveLength(1)
+    const [choice] = failure.alternatives
+    expect(choice.context).toMatchObject({ setting: 'outdoor', space: { lengthM: 25, widthM: 15 }, equipment: ['ball', 'cones', 'markers'] })
+    expect(suggestPractice([shot, pass], { ...options, context: choice.context }).focusDrillIds).toHaveLength(1)
+  })
+
+  it('offers physical setup changes without silently turning off video or accepting an unknown space', () => {
+    const drill = sample('pass', 'futbol:passing')
+    const preferences = { focusSkills: ['futbol:passing'], seed: 'filters' }
+    expect(() => suggestPractice([drill], { ...preferences, videoOnly: true })).toThrow(expect.objectContaining({ reason: 'video' }))
+    const wall = { ...sample('wall', 'futbol:passing', { equipment: ['ball', 'wall'] }), media: { id: 'wall-video', status: 'approved', path: '/media/wall-video' } }
+    const withVideo = suggestPractice([drill, wall], { ...preferences, videoOnly: true })
+    expect(withVideo.assignment.drills.map(item => item.title)).toEqual([wall.title])
+    expect(withVideo.context.equipment).toContain('wall')
+    delete drill.metadata.requirements.space
+    expect(() => suggestPractice([drill], preferences)).toThrow(expect.objectContaining({ reason: 'unlisted-space' }))
   })
 
   it('only offers a one-drill shuffle when another first pick is possible', () => {

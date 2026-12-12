@@ -973,7 +973,7 @@ function TrainingExperienceView({
                 {workspace === 'random' && (
                   <>
                     <header className="pb-view-heading">
-                      <h1>Surprise me</h1>
+                      <h1>Find a practice</h1>
                       <Icon name="shuffle" size={26} />
                     </header>
                     <RandomPracticeView
@@ -1397,6 +1397,7 @@ function TrainingExperienceView({
           {dialog.type === 'video' && (
             <DrillDemonstration
               playerRef={mediaPlayer}
+              drill={dialog.drill}
               media={dialog.drill.media}
               title={dialog.drill.title}
               sample={sample}

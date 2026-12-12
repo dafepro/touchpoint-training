@@ -256,7 +256,7 @@ export default function CoachReviewDesk({ job, canReview, paused, onReview, onCl
       )}
       {overlay?.type === 'video' && (
         <Dialog title={overlay.drill.title} className="qt-video-dialog" onClose={() => setOverlay(null)}>
-          <DrillDemonstration media={overlay.drill.media} title={overlay.drill.title} autoPlay />
+          <DrillDemonstration drill={overlay.drill} media={overlay.drill.media} title={overlay.drill.title} autoPlay />
         </Dialog>
       )}
     </>

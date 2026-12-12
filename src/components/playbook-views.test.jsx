@@ -180,13 +180,14 @@ describe('Independent training choices', () => {
     expect(editing).toContain('Delete drill')
     expect(editing).not.toContain('Start my drill')
   })
-  it('shows random assumptions explicitly before offering compatible work', () => {
+  it('shows the quick skills and the suggested practice requirements before Start', () => {
     const html = renderToStaticMarkup(
       <RandomPracticeView library={standardDrills()} initialSeed="view-test" onStart={noop} />
     )
     expect(html).toContain('Outdoors')
     expect(html).toContain('6 × 6 m')
-    expect(html).toContain('Solo')
+    expect(html).toContain('Practice requirements')
+    for (const label of ['Shooting', 'Dribbling', 'Passing', 'Pick for me']) expect(html).toContain(label)
     expect(html).toContain('ball')
     expect(html).toContain('Random practice proposal')
     expect(html).toContain('cones')
@@ -198,7 +199,16 @@ describe('Independent training choices', () => {
     const html = renderToStaticMarkup(<RandomPracticeView library={[]} initialSeed="empty" onStart={noop} />)
     expect(html).toContain('Try another setup')
     expect(html).not.toContain('aria-label="Random practice proposal"')
-    expect(html.match(/disabled=""/g)).toHaveLength(2)
+    expect(html).not.toContain('Start this practice')
+  })
+  it('offers the actual catalog footprint in the setup selector for larger spaces', () => {
+    const [drill] = standardDrills()
+    drill.metadata.requirements.space = { lengthM: 15, widthM: 25 }
+    drill.metadata.requirements.equipment = ['markers']
+    const html = renderToStaticMarkup(<RandomPracticeView library={[drill]} initialSeed="field" onStart={noop} />)
+    expect(html).toContain('value="25x15"')
+    expect(html).toContain('25 × 15 m')
+    expect(html).toContain('<span>markers</span>')
   })
   it('makes the organizer an explicit named session, not a second catalog', () => {
     const html = renderToStaticMarkup(
