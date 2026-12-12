@@ -28,6 +28,13 @@ function command(session, type, now, fields = {}) {
 }
 const start = (a) => createSession(a, { id: 'test-session', now: 0 })
 describe('validated content and immutable assignment snapshots', () => {
+  it('validates a standalone origin without reclassifying existing practice snapshots', () => {
+    const single = start(one())
+    expect(validateSession(single).origin).toBeUndefined()
+    expect(validateSession({ ...single, origin: 'personal' }).origin).toBe('personal')
+    expect(validateSession({ ...single, origin: 'single-drill' }).origin).toBe('single-drill')
+    expect(() => validateSession({ ...start(assignment()), origin: 'single-drill' })).toThrow('exactly one drill')
+  })
   it('selects a deliberate current edition and preserves archived content', () => {
     expect(validateCatalog(syntheticCatalog).assignments).toHaveLength(2)
     expect(assignment().id).toBe('synthetic-current')

@@ -5,7 +5,7 @@ import { prescribedCooldown, prescribedWarmup } from './practice-timing.js'
 const OBSERVED_GAP_MS = 2500
 export const sessionOrigins = Object.freeze({
   featured: 'Featured', assigned: 'Assigned', personal: 'Self-made', saved: 'Playbook',
-  shared: 'Shared link', random: 'Surprise me', repeat: 'Repeat'
+  shared: 'Shared link', random: 'Surprise me', repeat: 'Repeat', 'single-drill': 'Single drill'
 })
 const phases = ['warmup', 'ready', 'working', 'review', 'rest', 'cooldown', 'complete']
 const at = (value) => {
@@ -598,6 +598,8 @@ export function validateSession(session) {
   if (session.coachAssignmentId != null) requireId(session.coachAssignmentId, 'Coach assignment ID')
   if (session.origin != null && !Object.hasOwn(sessionOrigins, session.origin)) throw new Error('Invalid session origin')
   const expected = createSession(session.assignment, { id: session.id, now: session.startedAt })
+  if (session.origin === 'single-drill' && expected.assignment.drills.length !== 1)
+    throw new Error('A single-drill session needs exactly one drill')
   if (session.assignmentId !== expected.assignmentId || session.assignmentRevision !== expected.assignmentRevision)
     throw new Error('Session assignment identity is inconsistent')
   if (!Array.isArray(session.rows) || session.rows.length !== expected.rows.length)

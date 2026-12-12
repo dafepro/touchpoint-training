@@ -50,7 +50,7 @@ export default function TrainingShell({
         <div className="pb-primary-links">
           <a
             href="#/today"
-            aria-current={['today', 'assignments', 'build', 'shared'].includes(page) ? 'page' : undefined}
+            aria-current={['today', 'assignments', 'build', 'drills', 'shared'].includes(page) ? 'page' : undefined}
           >
             <Icon name="play" size={18} />
             Practice

@@ -10,6 +10,7 @@ import '../styles/playbook-workout.css'
 // All work actions share one stable surface. Completing a set records actual
 // work; navigating or pausing never grants completion of the target.
 export default function PracticeActionDock({
+  standaloneDrill = false,
   handsFree,
   fieldMode = false,
   previousActual,
@@ -96,27 +97,28 @@ export default function PracticeActionDock({
         : 'Pause rest'
       : free
         ? practicePaused
-          ? 'Resume practice timer'
-          : 'Pause practice timer'
+          ? (standaloneDrill ? 'Resume drill timer' : 'Resume practice timer')
+          : (standaloneDrill ? 'Pause drill timer' : 'Pause practice timer')
         : 'Pause set'
   const lastDrill = drillIndex + 1 >= drillCount
   const lastSet = currentSetIndex >= Math.max(0, sets.length - 1)
   const finishesPractice = finalRow ?? (lastDrill && lastSet)
-  const workForwardLabel = free || lastSet ? (cooldownFollows ? 'Finish drill' : finishesPractice ? 'Finish practice' : 'Next drill') : 'Finish set'
+  const finishLabel = standaloneDrill ? 'Finish drill' : 'Finish practice'
+  const workForwardLabel = free || lastSet ? (cooldownFollows ? 'Finish drill' : finishesPractice ? finishLabel : 'Next drill') : 'Finish set'
   const recordPausedTime = ready && paused && drill?.mode === 'time'
   const partialTime = drill?.mode === 'time' && (
     (working && remainingSeconds > 0) || (recordPausedTime && row.actual < drill.durationSec)
   )
   const normalForwardLabel = complete
-    ? 'Finish practice'
+    ? finishLabel
     : rest
       ? primaryLabel || 'End rest'
       : review
-        ? 'Confirm time'
+        ? (standaloneDrill && finishesPractice ? finishLabel : 'Confirm time')
         : watch
           ? 'Mark reviewed'
           : workForwardLabel
-  const nextLabel = recordingReps ? 'Done' : partialTime ? 'End set early' : normalForwardLabel
+  const nextLabel = recordingReps ? (standaloneDrill && finishesPractice ? 'Finish drill' : 'Done') : partialTime ? 'End set early' : normalForwardLabel
   const forwardAction = recordPausedTime ? onRecordStopped : onPrimary
   const nextEnabled = (!canStart || recordPausedTime) && !!forwardAction && !disabled
   const requestForward = async () => {
@@ -143,7 +145,7 @@ export default function PracticeActionDock({
         ? Math.ceil(remainingSeconds)
         : Math.max(0, (drill?.durationSec || 0) - (row?.actual || 0))
   const caption = complete
-    ? 'Practice recorded'
+    ? (standaloneDrill ? 'Drill recorded' : 'Practice recorded')
     : rest
       ? restPaused
         ? 'Rest paused'
@@ -166,7 +168,7 @@ export default function PracticeActionDock({
   const context = complete
     ? 'Ready to save'
     : free || watch
-      ? `Drill ${drillIndex + 1} / ${drillCount}`
+      ? (standaloneDrill ? (watch ? 'Video review' : 'Self-paced') : `Drill ${drillIndex + 1} / ${drillCount}`)
       : `${working ? 'WORK' : paused ? 'PAUSED' : 'READY'} · SET ${row?.setNumber || currentSetIndex + 1} / ${drill?.sets || 1}`
   const changeCount = (delta) =>
     onActualChange?.(String(Math.min(review ? 86400 : 10000, Math.max(0, Number(actualValue || 0) + delta))), delta)
@@ -182,7 +184,7 @@ export default function PracticeActionDock({
       data-athletic={(!watch && !rest && !complete) || undefined}
       data-phase={phase}
       data-reps={recordingReps || undefined}
-      aria-label="Practice controls"
+      aria-label={standaloneDrill ? 'Drill controls' : 'Practice controls'}
     >
       {fieldMode && (
         <div className="pb-field-banner">
@@ -213,7 +215,7 @@ export default function PracticeActionDock({
               {fieldMode ? caption.replace(/ · (paused|ready)$/, '').replace('Rest paused', 'Rest time left') : caption}
             </p>
             {!watch && !rest && !complete && !review && previousActual != null && (
-              <small className="qt-last-practice">Last practice · {drill.mode === 'reps'
+              <small className="qt-last-practice">{standaloneDrill ? 'Last time' : 'Last practice'} · {drill.mode === 'reps'
                 ? `${previousActual} ${previousActual === 1 ? 'rep' : 'reps'}`
                 : formatClock(Math.floor(previousActual))}</small>
             )}
@@ -291,7 +293,7 @@ export default function PracticeActionDock({
           type="button"
           onClick={onQuit}
           disabled={!onQuit}
-          aria-label="Quit practice"
+          aria-label={standaloneDrill ? 'Quit drill' : 'Quit practice'}
         >
           <Icon name="close" size={19} />
           <span>Quit</span>
@@ -394,7 +396,7 @@ export default function PracticeActionDock({
         >
           <p>{drill.title} · Set {row.setNumber || currentSetIndex + 1}</p>
           <p><strong>{stoppedTime} of {formatClock(drill.durationSec)}</strong> completed.
-            {cooldownFollows ? ' Cooldown is next.' : finishesPractice ? ' Recording this set finishes your practice.' : ''}</p>
+            {cooldownFollows ? ' Cooldown is next.' : finishesPractice ? ` Recording this set finishes your ${standaloneDrill ? 'drill' : 'practice'}.` : ''}</p>
         </Dialog>
       )}
       {!recordingReps && (

@@ -5,30 +5,34 @@ import PracticePreparation from '../components/PracticePreparation.jsx'
 import PracticeSequence from '../components/PracticeSequence.jsx'
 import Reveal from '../components/Reveal.jsx'
 import { newestSessions } from '../domain/player-history.js'
+import { compactTarget, drillPrescriptionKey } from '../domain/drill-selection.js'
 import { practiceKey } from '../domain/practice-favorites.js'
 import { Button, EmptyState, countLabel } from '../components/ui.jsx'
 
-export function recentPractices(history = []) {
+export function recentPracticeSessions(history = []) {
   const found = new Set()
   return newestSessions(history.slice().reverse())
     .filter((session) => {
       const assignment = session.assignment
-      if (!assignment?.drills?.length || found.has(practiceKey(assignment))) return false
-      found.add(practiceKey(assignment))
+      if (!assignment?.drills?.length) return false
+      const identity = session.origin === 'single-drill' ? drillPrescriptionKey(assignment.drills[0]) : practiceKey(assignment)
+      if (found.has(identity)) return false
+      found.add(identity)
       return true
     })
-    .map((session) => session.assignment)
 }
 
 // Keep a closing plan mounted for its height transition, then release its videos.
 function PracticeCard({
   practice,
+  standaloneDrill,
   chosen,
   starred,
   showLineup,
   recent,
   onSelect,
   onStart,
+  onStartDrill,
   onAdapt,
   onShare,
   onStar,
@@ -58,7 +62,7 @@ function PracticeCard({
         <span>
           <strong>{practice.title}</strong>
           <small className={showLineup ? 'pb-saved-lineup' : undefined}>
-            {showLineup ? (
+            {standaloneDrill ? `Drill · ${compactTarget(practice.drills[0])}` : showLineup ? (
               <span>
                 {practice.drills.slice(0, 5).map(drill => drill.title).join(' · ')}
                 {practice.drills.length > 5 && ` · +${practice.drills.length - 5} more`}
@@ -76,13 +80,13 @@ function PracticeCard({
       </button>
       <Reveal id={panelId} open={chosen}>
         {(chosen || retained) && (
-          <section className="pb-practice-sheet pb-selected-practice" aria-label="Selected whole practice">
-            <PracticePreparation practice={practice} />
+          <section className="pb-practice-sheet pb-selected-practice" aria-label={standaloneDrill ? 'Selected drill' : 'Selected whole practice'}>
+            {!standaloneDrill && <PracticePreparation practice={practice} />}
             <div className="pb-selected-start">
-              <Button icon="forward" disabled={disabled} onClick={() => onStart(practice)}>
-                Start this practice
+              <Button icon="forward" disabled={disabled} onClick={() => standaloneDrill ? onStartDrill(practice.drills[0]) : onStart(practice)}>
+                {standaloneDrill ? 'Do drill again' : 'Start this practice'}
               </Button>
-              {onStar && (
+              {!standaloneDrill && onStar && (
                 <button
                   type="button"
                   className="pb-star-button"
@@ -95,12 +99,12 @@ function PracticeCard({
                 </button>
               )}
             </div>
-            <PracticeSequence drills={practice.drills} onOpenDrill={onOpenDrill} onWatchDrill={onWatchDrill} />
+            {!standaloneDrill && <PracticeSequence drills={practice.drills} onOpenDrill={onOpenDrill} onWatchDrill={onWatchDrill} />}
             <div className="pb-practice-secondary">
               <Button variant="text" icon="pencil" disabled={disabled} onClick={() => onAdapt(practice)}>
-                Make it fit today
+                {standaloneDrill ? 'Build a practice with this drill' : 'Make it fit today'}
               </Button>
-              {onShare && (
+              {!standaloneDrill && onShare && (
                 <Button variant="text" icon="share" onClick={() => onShare(practice)}>
                   Share
                 </Button>
@@ -120,6 +124,7 @@ export default function MyPracticesView({
   history = [],
   featured,
   onStart,
+  onStartDrill,
   onAdapt,
   onNew,
   onImport,
@@ -147,19 +152,18 @@ export default function MyPracticesView({
   const update = (fields) => (onChange || setLocalView)((current) => ({ ...current, ...fields }))
   const setSelected = (selected) => update({ selected })
   const setQuery = (query) => update({ query, selected: null })
-  const recent = useMemo(() => recentPractices(history), [history])
+  const recent = useMemo(() => recentPracticeSessions(history), [history])
   const tab = chosenTab === 'recent' ? 'recent' : 'saved'
-  const collection = tab === 'saved' ? saved : recent
+  const collection = tab === 'saved' ? saved.map(assignment => ({ assignment })) : recent
   const titleCounts = new Map()
-  for (const practice of collection) titleCounts.set(practice.title, (titleCounts.get(practice.title) || 0) + 1)
+  for (const { assignment } of collection) titleCounts.set(assignment.title, (titleCounts.get(assignment.title) || 0) + 1)
   const list = collection.filter(
-    (item) =>
+    ({ assignment: item }) =>
       !query.trim() ||
       `${item.title} ${item.drills.map((drill) => drill.title).join(' ')}`
         .toLocaleLowerCase()
         .includes(query.trim().toLocaleLowerCase())
   )
-  const chosen = selected === '' ? null : list.find((item) => practiceKey(item) === selected) || null
   const changeTab = (tab) => update({ tab, selected: null, query: '' })
   return (
     <div className="qt-view pb-library pb-home">
@@ -212,24 +216,30 @@ export default function MyPracticesView({
         )}
         {list.length ? (
           <div className="pb-practice-choices" aria-label={`${tab === 'saved' ? 'Saved' : 'Recent'} practices`}>
-            {list.map((practice) => (
-              <PracticeCard
-                key={practiceKey(practice)}
-                practice={practice}
-                chosen={practice === chosen}
-                starred={savedKeys.has(practiceKey(practice))}
-                showLineup={practice.id.startsWith('mix-') || titleCounts.get(practice.title) > 1}
-                recent={tab === 'recent'}
-                onSelect={() => setSelected(practice === chosen ? '' : practiceKey(practice))}
-                onStart={(practice) => onStart(practice, tab === 'saved' ? 'saved' : 'repeat')}
-                onAdapt={onAdapt}
-                onShare={onShare}
-                onStar={onStar ? toggleSaved : undefined}
-                onOpenDrill={onOpenDrill}
-                onWatchDrill={onWatchDrill}
-                disabled={disabled}
-              />
-            ))}
+            {list.map(({ assignment: practice, origin }) => {
+              const standaloneDrill = origin === 'single-drill'
+              const key = standaloneDrill ? 'drill/' + practiceKey(practice) : practiceKey(practice)
+              return (
+                <PracticeCard
+                  key={key}
+                  practice={practice}
+                  standaloneDrill={standaloneDrill}
+                  chosen={key === selected}
+                  starred={!standaloneDrill && savedKeys.has(key)}
+                  showLineup={practice.id.startsWith('mix-') || titleCounts.get(practice.title) > 1}
+                  recent={tab === 'recent'}
+                  onSelect={() => setSelected(key === selected ? '' : key)}
+                  onStart={(practice) => onStart(practice, tab === 'saved' ? 'saved' : 'repeat')}
+                  onStartDrill={onStartDrill}
+                  onAdapt={onAdapt}
+                  onShare={onShare}
+                  onStar={onStar ? toggleSaved : undefined}
+                  onOpenDrill={onOpenDrill}
+                  onWatchDrill={onWatchDrill}
+                  disabled={disabled}
+                />
+              )
+            })}
           </div>
         ) : (
           <EmptyState

@@ -26,6 +26,7 @@ import {
 
 export default function PracticeView({
   sessionId,
+  standaloneDrill = false,
   setHandsFreeSession,
   onInterruptHandsFree,
   handsFreeAvailable = false,
@@ -138,11 +139,11 @@ export default function PracticeView({
             ? 'Session needs saving'
             : reviewOnly
               ? complete
-                ? 'Videos reviewed'
+                ? (standaloneDrill ? 'Video reviewed' : 'Videos reviewed')
                 : 'Review saved'
               : complete
-                ? 'Practice complete'
-                : 'Session saved'}
+                ? (standaloneDrill ? 'Drill complete' : 'Practice complete')
+                : (standaloneDrill ? 'Drill saved' : 'Session saved')}
         </h1>
         <p>
           {saveError
@@ -151,10 +152,11 @@ export default function PracticeView({
               ? 'Your video review is saved. No athletic work was recorded.'
               : complete
                 ? ''
-                : 'Resume this session from History.'}
+                : standaloneDrill ? 'Resume this drill from History.' : 'Resume this session from History.'}
         </p>
         <SessionRecap
           session={finishedSession}
+          standaloneDrill={standaloneDrill}
           completed={completedCount}
           total={totalCount}
           label={
@@ -174,14 +176,21 @@ export default function PracticeView({
         <p className="qt-fine-print">{saveError ? 'Not saved yet.' : 'Saved on this device.'}</p>
         {sharing}
         <div className="qt-recap-actions">
+          {standaloneDrill && (
+            <Button icon="forward" onClick={onBack}>
+              {saveError ? 'Back to drills' : 'Try another drill'}
+            </Button>
+          )}
           {onHistory && !saveError && (
-            <Button icon="history" onClick={onHistory}>
+            <Button variant={standaloneDrill ? 'text' : 'primary'} icon="history" onClick={onHistory}>
               View history
             </Button>
           )}
-          <Button variant={onHistory && !saveError ? 'text' : 'primary'} icon="home" onClick={onBack}>
-            Back to practice
-          </Button>
+          {!standaloneDrill && (
+            <Button variant={onHistory && !saveError ? 'text' : 'primary'} icon="home" onClick={onBack}>
+              Back to practice
+            </Button>
+          )}
         </div>
       </section>
     )
@@ -212,10 +221,10 @@ export default function PracticeView({
           type="button"
           className="qt-practice-back"
           onClick={leaveDrill}
-          aria-label="Back to practice, keeping your progress"
+          aria-label={standaloneDrill ? 'Back to drills, keeping your progress' : 'Back to practice, keeping your progress'}
         >
           <Icon name="back" />
-          <span title={assignment?.title || 'Practice'}>{assignment?.title || 'Practice'}</span>
+          <span>{standaloneDrill ? 'Drills' : assignment?.title || 'Practice'}</span>
         </button>
         {assignment?.drills.length > 1 && (
           <PracticeDrillPicker
@@ -284,7 +293,7 @@ export default function PracticeView({
             </button>
           )}
         </div>
-        <div className="qt-work-target" aria-label="Practice targets">
+        <div className="qt-work-target" aria-label={standaloneDrill ? 'Drill targets' : 'Practice targets'}>
           <strong>
             {freeDrill ? 'Self-paced' : drill.mode === 'watch' ? 'Video review' : prescriptionLabel(drill)}
           </strong>
@@ -417,6 +426,7 @@ export default function PracticeView({
         )}
       </article>
       <PracticeActionDock
+        standaloneDrill={standaloneDrill}
         previousActual={previousActual}
         handsFree={handsFreeAvailable && setHandsFreeSession && drill.mode === 'time' ? handsFree : null}
         fieldMode={fieldMode}

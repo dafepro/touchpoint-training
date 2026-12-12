@@ -10,6 +10,7 @@ export const ROUTES = Object.freeze({
   me: '#/me',
   history: '#/history',
   practice: '#/practice',
+  drills: '#/drills',
   build: '#/build'
 })
 
@@ -32,6 +33,7 @@ const routeSubscribe = (notify) => {
     me: 2,
     history: 2,
     build: 1,
+    drills: 1,
     shared: 2,
     practice: 3
   }
