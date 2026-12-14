@@ -4,7 +4,7 @@ import Icon from './Icon.jsx'
 import Dialog from './Dialog.jsx'
 import { fieldCue } from '../domain/field-cues.js'
 
-export default function FieldControls({ large, onLarge, onOpen, spoken = false, phase, paused, seconds, countdown, identity, active }) {
+export default function FieldControls({ large, onLarge, onOpen, spoken = false, coach, hasTimedDrills, phase, paused, seconds, countdown, identity, active }) {
   const [open, setOpen] = useState(false)
   const [sound, setSound] = useState(false)
   const [audioStatus, setAudioStatus] = useState('Sound off')
@@ -156,7 +156,7 @@ export default function FieldControls({ large, onLarge, onOpen, spoken = false, 
       {open && (
         <Dialog title="Field settings" className="pb-field-dialog" onClose={() => setOpen(false)}>
           <div className="pb-field-options">
-            <button
+            {onLarge && <button
               type="button"
               aria-label="Large display"
               title="Large display"
@@ -164,7 +164,17 @@ export default function FieldControls({ large, onLarge, onOpen, spoken = false, 
               onClick={() => onLarge(!large)}
             >
               <Icon name="expand" /> Large display
-            </button>
+            </button>}
+            {spoken && coach && hasTimedDrills && (
+              <button type="button" aria-label="Auto-start timed drills" aria-pressed={coach.autoAdvance} onClick={() => coach.setAutoAdvance(!coach.autoAdvance)}>
+                <Icon name="forward" /> Auto-start timed drills
+              </button>
+            )}
+            {spoken && coach && navigator.audioSession?.type && (
+              <button type="button" aria-label="Pause music for cues" aria-pressed={coach.solo} onClick={() => coach.setSolo(!coach.solo)}>
+                <Icon name="volume" /> Pause music for cues
+              </button>
+            )}
             <button type="button" aria-label="Audible cues" title="Audible cues" aria-pressed={sound && !spoken} disabled={spoken} onClick={toggleSound}>
               <Icon name={sound ? 'volume' : 'muted'} /> Audible cues
             </button>
@@ -202,7 +212,13 @@ export default function FieldControls({ large, onLarge, onOpen, spoken = false, 
           >
             {audioStatus} · {wakeStatus}
           </p>
-          {spoken ? <p>Hands-free sets use spoken cues and keep this page awake when your phone allows it.</p> : sound && <p>Keep this page visible for sound.</p>}
+          {spoken ? (
+            <>
+              <p>Keep the app open. Timed sets run automatically. Count your reps and tap Log.</p>
+              {hasTimedDrills && <p>Auto-start gives you 15 seconds to get ready for a new timed drill. Tap Wait for me for more time.</p>}
+              {coach?.solo && <p>Your phone and music app decide whether playback pauses or gets quieter.</p>}
+            </>
+          ) : sound && <p>Keep this page visible for sound.</p>}
         </Dialog>
       )}
     </>

@@ -1,6 +1,6 @@
 # Field voice
 
-The optional English voice uses CMU Flite 2.3 and the `cmu_us_slt` statistical voice. The voice, US-English pronunciation lexicon, and synthesizer fit in one 3,284,252-byte WebAssembly module. The page fetches it the first time a player enables hands-free sets. A dedicated worker turns each cue into mono 16 kHz PCM. Synthesis needs no microphone, GPU, OS voice, cloud API, or filesystem.
+The optional English voice uses CMU Flite 2.3 and the `cmu_us_slt` statistical voice. The voice, US-English pronunciation lexicon, and synthesizer fit in one 3,284,252-byte WebAssembly module. The page fetches it the first time a player enables Audio coach. A dedicated worker turns each cue into mono 16 kHz PCM. Synthesis needs no microphone, GPU, OS voice, cloud API, or filesystem.
 
 ## Rebuild
 

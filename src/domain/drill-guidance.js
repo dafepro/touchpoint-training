@@ -79,7 +79,8 @@ export function activeGuidance(drill, brief) {
   if (authored) return { heading: 'Do the drill', cue: authored, details: [] }
   const cue = brief.steps[0] || brief.focus[0]
   const details = [...new Set([
-    ...brief.steps.filter(line => executionDetail(line) || /^(?:then\b|next,)/i.test(line)),
+    ...brief.steps.filter((line, index) =>
+      executionDetail(line) || /^(?:then\b|next,)/i.test(line) || hold.test(brief.steps[index + 1] || '')),
     ...brief.focus.filter(executionDetail)
   ])].filter(line => line !== cue)
   return { heading: brief.steps.length ? 'Do the drill' : 'Focus', cue, details }

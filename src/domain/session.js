@@ -437,8 +437,15 @@ export function reduceSession(original, command) {
       session.phase = 'ready'
       session.timer = null
       break
-    case 'INTERRUPT_HANDS_FREE':
-      if (session.phase === 'working' && work) {
+    case 'INTERRUPT_HANDS_FREE': {
+      const interval = session.warmup || session.cooldown
+      if (interval?.startedAt != null) {
+        interval.elapsedSec = intervalElapsed(interval, now)
+        interval.startedAt = null
+      } else if (session.practiceTimer && !session.practiceTimer.paused) {
+        session.practiceTimer.elapsedBefore = practiceElapsed(session.practiceTimer, now)
+        session.practiceTimer.paused = true
+      } else if (session.phase === 'working' && work) {
         row.actual = work.interruptedElapsed ?? observedElapsed(work, now)
         row.status = 'stopped'
         session.phase = 'ready'
@@ -448,6 +455,7 @@ export function reduceSession(original, command) {
         session.timer.paused = true
       } else return original
       break
+    }
     case 'TICK':
       if (session.phase === 'review') return original
       if (session.timer && Number.isFinite(command.handsFreeSince))

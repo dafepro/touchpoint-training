@@ -1,9 +1,10 @@
 import { createPortal } from 'react-dom'
 import Icon from './Icon.jsx'
+import AudioCoach from './AudioCoach.jsx'
 import PlayPauseIcon from './PlayPauseIcon.jsx'
 import { formatClock, prescriptionLabel } from './ui.jsx'
 
-export default function PracticeWarmup({ practice, drill, warmup, disabled, onPause, onResume, onStart, onBack, onQuit }) {
+export default function PracticeWarmup({ coach, fieldControls, practice, drill, warmup, disabled, onPause, onResume, onStart, onBack, onQuit }) {
   const timed = warmup.durationSec !== null
   const seconds = timed ? Math.ceil(warmup.durationSec - warmup.elapsedSec) : Math.floor(warmup.elapsedSec)
   const expired = timed && seconds === 0
@@ -36,6 +37,7 @@ export default function PracticeWarmup({ practice, drill, warmup, disabled, onPa
           <Icon name="forward" size={20} /><span>{action}</span>
         </button>
       </div>
+      <AudioCoach coach={coach} />
     </section>
   )
   return (
@@ -44,6 +46,7 @@ export default function PracticeWarmup({ practice, drill, warmup, disabled, onPa
         <button type="button" className="qt-practice-back" onClick={onBack} aria-label="Back to practice, keeping your progress">
           <Icon name="back" /><span>{practice.title}</span>
         </button>
+        {fieldControls}
       </header>
       <article className="qt-drill-card pb-warmup-card">
         <h1>Warm-up</h1>

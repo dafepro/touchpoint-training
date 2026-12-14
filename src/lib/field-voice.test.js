@@ -4,16 +4,23 @@ import { createVoiceEngine } from './field-voice-engine.js'
 
 vi.mock('./field-voice-engine.js', () => ({ createVoiceEngine: vi.fn() }))
 
-const pcm = { samples: Float32Array.of(0, 0.5, -0.5), sampleRate: 16000 }
+const pcm = (seconds = 0.5) => ({ samples: new Float32Array(seconds * 16000).fill(0.25), sampleRate: 16000 })
 let audio, synth, played
 
 beforeEach(() => {
   played = []
-  synth = { synthesize: vi.fn(async () => pcm), dispose: vi.fn() }
+  synth = { synthesize: vi.fn(async () => pcm()), dispose: vi.fn() }
   createVoiceEngine.mockResolvedValue(synth)
   audio = {
     state: 'running', resume: vi.fn(async () => {}), close: vi.fn(async () => {}), destination: {},
-    createBuffer: () => ({ copyToChannel: vi.fn() }),
+    createBuffer: (_, length, rate) => {
+      const data = new Float32Array(length)
+      return {
+        duration: length / rate,
+        copyToChannel: vi.fn((samples, channel, offset) => data.set(samples, offset)),
+        getChannelData: () => data
+      }
+    },
     createBufferSource: () => {
       const node = { start: vi.fn(), stop: vi.fn(), disconnect: vi.fn(), connect: vi.fn() }
       played.push(node)
@@ -33,7 +40,7 @@ it('unlocks in the gesture and plays the newest requested cue only', async () =>
   synth.synthesize.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
   const old = voice.speak('Start the set')
   await voice.speak('Three')
-  finish(pcm)
+  finish(pcm())
   await old
   expect(played).toHaveLength(1)
   expect(played[0].start).toHaveBeenCalledOnce()
@@ -42,6 +49,81 @@ it('unlocks in the gesture and plays the newest requested cue only', async () =>
   expect(played[0].stop).toHaveBeenCalledOnce()
   voice.cancel()
   expect(played[1].stop).toHaveBeenCalledOnce()
+  voice.dispose()
+})
+
+it('plays a shorter cue or just the signal when a countdown is close', async () => {
+  const voice = createFieldVoice()
+  await voice.enable()
+  synth.synthesize.mockResolvedValueOnce(pcm(4))
+  const options = { sound: 'start', shortText: 'Go!', maxSeconds: 1 }
+  await voice.speak('Left foot. Keep the ball close.', null, options)
+  expect(synth.synthesize).toHaveBeenLastCalledWith('Go!')
+  expect(played[0].buffer.duration).toBeCloseTo(0.62)
+  expect(played[0].buffer.getChannelData(0).at(-1)).toBeCloseTo(0.14)
+
+  await voice.speak('Left foot. Keep the ball close.', null, { ...options, maxSeconds: 0.4 })
+  expect(played[1].buffer.copyToChannel).not.toHaveBeenCalled()
+  expect(played[1].buffer.duration).toBeLessThan(0.4)
+  expect(played[1].buffer.getChannelData(0).some(sample => Math.abs(sample) > 0.05)).toBe(true)
+  voice.dispose()
+})
+
+it('charges synthesis time to the deadline and drops a late cue entirely', async () => {
+  vi.useFakeTimers()
+  const voice = createFieldVoice()
+  await voice.enable()
+  const finished = vi.fn()
+  synth.synthesize.mockImplementationOnce(async () => {
+    await vi.advanceTimersByTimeAsync(900)
+    return pcm()
+  })
+  await voice.speak('Rest for a second.', finished, { sound: 'rest', maxSeconds: 1, shortText: 'Rest.' })
+  expect(synth.synthesize).toHaveBeenCalledOnce()
+  expect(played).toHaveLength(0)
+  expect(finished).toHaveBeenCalledOnce()
+  voice.dispose()
+})
+
+it('mixes one brief signal with the words and releases audio focus when stopped or finished', async () => {
+  const audioSession = { type: 'auto' }
+  vi.stubGlobal('navigator', { audioSession })
+  const voice = createFieldVoice()
+  await voice.enable()
+  const finished = vi.fn()
+  await voice.speak('Go!', finished, { sound: 'start' })
+  expect(audioSession.type).toBe('transient')
+  expect(played).toHaveLength(1)
+  await voice.speak('Rest.', finished, { sound: 'rest', solo: true })
+  expect(played[0].stop).toHaveBeenCalledOnce()
+  expect(played[0].onended).toBeNull()
+  expect(audioSession.type).toBe('transient-solo')
+  played[1].onended()
+  expect(audioSession.type).toBe('auto')
+  expect(finished).toHaveBeenCalledOnce()
+  await voice.speak('Full time!', finished, { sound: 'finish' })
+  const tones = played.map(node => node.buffer.getChannelData(0).slice(0, 1600))
+  expect(tones[0]).not.toEqual(tones[1])
+  expect(tones[0]).not.toEqual(tones[2])
+  voice.cancel()
+  expect(audioSession.type).toBe('auto')
+  expect(finished).toHaveBeenCalledOnce()
+  voice.dispose()
+})
+
+it('respects session changes made by another player and handles a read-only browser session', async () => {
+  const audioSession = { type: 'ambient' }
+  vi.stubGlobal('navigator', { audioSession })
+  const voice = createFieldVoice()
+  await voice.enable()
+  await voice.speak('Three.')
+  audioSession.type = 'playback'
+  voice.cancel()
+  expect(audioSession.type).toBe('playback')
+  audioSession.type = 'auto'
+  Object.freeze(audioSession)
+  await voice.speak('Two.', null, { solo: true })
+  expect(played[1].start).toHaveBeenCalledOnce()
   voice.dispose()
 })
 

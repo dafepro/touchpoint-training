@@ -100,7 +100,7 @@ test('the voice downloads on demand and speaks in a new page after the server di
   site.setCatalog(sample)
   await observePlayback(page)
   const button = name => page.getByRole('button', { name, exact: true })
-  const voice = button('Hands-free sets')
+  const voice = button('Audio coach')
   const voiceRequests = () => site.requestedPaths.filter(path => path.endsWith('.wasm'))
   const audible = () => page.evaluate(() => window.fieldVoiceBuffers.some(clip => clip.rms > 0.002))
   await page.goto(site.url)

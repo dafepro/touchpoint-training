@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Dialog from './Dialog.jsx'
+import AudioCoach from './AudioCoach.jsx'
 import '../styles/field-mode.css'
 import Icon from './Icon.jsx'
 import PlayPauseIcon from './PlayPauseIcon.jsx'
@@ -163,6 +164,7 @@ export default function PracticeActionDock({
       : working
         ? Math.ceil(remainingSeconds)
         : Math.max(0, (drill?.durationSec || 0) - (row?.actual || 0))
+  const preparing = handsFree?.leadIn != null && ready
   const caption = complete
     ? (standaloneDrill ? 'Drill recorded' : 'Practice recorded')
     : rest
@@ -232,7 +234,7 @@ export default function PracticeActionDock({
         <div className="qt-control-readout">
           <div className="qt-readout-heading">
             <p className="qt-control-caption" key={`${phase}-${paused}`}>
-              {fieldMode ? caption.replace(/ · (paused|ready)$/, '').replace('Rest paused', 'Rest time left') : caption}
+              {preparing ? 'Starts in' : fieldMode ? caption.replace(/ · (paused|ready)$/, '').replace('Rest paused', 'Rest time left') : caption}
             </p>
             {!watch && !rest && !complete && !review && previousActual != null && (
               <small className="qt-last-practice">{standaloneDrill ? 'Last time' : 'Last practice'} · {drill.mode === 'reps'
@@ -287,9 +289,9 @@ export default function PracticeActionDock({
               ) : (
                 <strong
                   role={observedExpiry && review ? undefined : 'timer'}
-                  aria-label={observedExpiry && review ? undefined : rest ? 'Rest time remaining' : free ? 'Time practiced' : 'Work time remaining'}
+                  aria-label={preparing ? 'Time until next drill' : observedExpiry && review ? undefined : rest ? 'Rest time remaining' : free ? 'Time practiced' : 'Work time remaining'}
                 >
-                  {formatClock(observedExpiry && review ? setSeconds : seconds)}
+                  {formatClock(preparing ? handsFree.leadIn : observedExpiry && review ? setSeconds : seconds)}
                 </strong>
               )}
             </div>
@@ -342,22 +344,7 @@ export default function PracticeActionDock({
           ) : <span>{nextLabel}</span>}
         </button>
       </div>
-      {handsFree && !complete && !review && (
-        <button className="pb-hands-free" type="button" aria-label="Hands-free sets"
-          aria-pressed={handsFree.status === 'on'} aria-describedby="hands-free-hint hands-free-explanation"
-          onClick={handsFree.toggle}>
-          <Icon name="volume" size={17} />
-          <strong>Hands-free sets</strong>
-          <small id="hands-free-hint" role="status">{
-            handsFree.status === 'loading' ? 'Loading voice…' :
-            handsFree.status === 'error' ? 'Voice unavailable · Retry' :
-            handsFree.status === 'interrupted' ? 'Audio interrupted · Retry' :
-            handsFree.status === 'on' ? 'Auto-start on' : 'Voice + auto-start'
-          }</small>
-          <span className="qt-visually-hidden" id="hands-free-explanation">Speaks cues, logs timed sets and starts the next set of this drill.</span>
-          <span className="pb-hands-free-switch" aria-hidden="true"><i /></span>
-        </button>
-      )}
+      <AudioCoach coach={handsFree} timed={drill?.mode === 'time' && !complete && !review} />
       {(rest || checkTime || onUndo) && (
         <div className="qt-control-extras">
           {rest ? (

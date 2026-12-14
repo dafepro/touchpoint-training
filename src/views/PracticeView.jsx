@@ -29,6 +29,7 @@ import {
 
 export default function PracticeView({
   sessionId,
+  finishing = false,
   standaloneDrill = false,
   setHandsFreeSession,
   onInterruptHandsFree,
@@ -111,11 +112,24 @@ export default function PracticeView({
   const review = phase === 'review'
   const paused = (working && freeDrill && practicePaused) ||
     (phase === 'ready' && sets[currentSetIndex]?.status === 'stopped')
+  const interval = warmup || cooldown
+  const intervalPaused = interval?.startedAt === null && (!cooldown || cooldown.begun)
+  const coachPaused = interval ? intervalPaused : rest ? restPaused : paused
+  const coachSeconds = interval
+    ? interval.durationSec == null || (cooldown && !cooldown.begun)
+      ? null : Math.max(0, Math.ceil(interval.durationSec - interval.elapsedSec))
+    : rest || (working && drill?.mode === 'time') ? Math.ceil(remainingSeconds) : null
+  const coachAvailable = handsFreeAvailable && !!setHandsFreeSession && !reviewOnly
   const handsFree = useHandsFreeSets({
-    sessionId, setHandsFreeSession, interrupt: onInterruptHandsFree, phase,
-    available: handsFreeAvailable && !!setHandsFreeSession, blocked: modalOpen || showDemo || showGuide,
-    paused: rest ? restPaused : paused, seconds: remainingSeconds, row: sets[currentSetIndex], drill
+    sessionId, setHandsFreeSession, interrupt: onInterruptHandsFree, phase: saved ? 'complete' : phase,
+    available: coachAvailable, blocked: modalOpen || showDemo || showGuide,
+    paused: coachPaused, seconds: coachSeconds, row: sets[currentSetIndex], drill, startNext: onPrimary,
+    practiceSeconds, totalSeconds, warmup, cooldown, handledWarmupCue, assignment, standaloneDrill, drillIndex,
+    drillCount: count, finalRow, saved, saveError, finishing,
+    completedCount: saved ? completedCount : sessionRows.filter(row => row.status === 'done').length,
+    totalCount: saved ? totalCount : sessionRows.length
   })
+  const coach = coachAvailable && drill?.mode !== 'watch' ? handsFree : null
   const pauseForHelp = () => {
     handsFree.cancel()
     if (phase === 'cooldown' && cooldown?.startedAt != null) onPauseCooldown?.()
@@ -205,9 +219,25 @@ export default function PracticeView({
         </div>
       </section>
     )
+  const fieldControls = (
+    <FieldControls
+      large={fieldMode}
+      onLarge={interval ? undefined : setFieldMode}
+      onOpen={handsFree.status === 'on' ? pauseForHelp : undefined}
+      spoken={handsFree.status === 'on'}
+      coach={coach}
+      hasTimedDrills={count > 1 && assignment?.drills.some(item => item.mode === 'time')}
+      phase={phase}
+      paused={coachPaused}
+      seconds={coachSeconds || 0}
+      countdown={coachSeconds != null}
+      identity={`${drill?.id}:${currentSetIndex}`}
+      active={phase !== 'complete' && !disabled}
+    />
+  )
   if (phase === 'cooldown' && cooldown)
     return (
-      <PracticeCooldown practice={assignment} cooldown={cooldown} disabled={disabled || !onPrimary}
+      <PracticeCooldown coach={coach} fieldControls={fieldControls} practice={assignment} cooldown={cooldown} disabled={disabled || !onPrimary}
         onStart={onStartCooldown} onPause={onPauseCooldown} onSave={onPrimary} onBack={leaveDrill} onQuit={onFinish} onUndo={onUndo} />
     )
   if (!drill)
@@ -218,7 +248,7 @@ export default function PracticeView({
     )
   if (phase === 'warmup' && warmup)
     return (
-      <PracticeWarmup practice={assignment} drill={drill} warmup={warmup} disabled={disabled}
+      <PracticeWarmup coach={coach} fieldControls={fieldControls} practice={assignment} drill={drill} warmup={warmup} disabled={disabled}
         onPause={onPauseWarmup} onResume={onResumeWarmup} onStart={onPrimary} onQuit={onFinish}
         onBack={leaveDrill}
       />
@@ -250,20 +280,7 @@ export default function PracticeView({
             })}
           />
         )}
-        {drill.mode !== 'watch' && (
-          <FieldControls
-            large={fieldMode}
-            onLarge={setFieldMode}
-            onOpen={handsFree.status === 'on' ? pauseForHelp : undefined}
-            spoken={handsFree.status === 'on'}
-            phase={phase}
-            paused={rest ? restPaused : paused}
-            seconds={remainingSeconds}
-            countdown={rest || drill.mode === 'time'}
-            identity={`${drill.id}:${currentSetIndex}`}
-            active={phase !== 'complete' && !disabled}
-          />
-        )}
+        {drill.mode !== 'watch' && fieldControls}
       </header>
       <article className="qt-drill-card">
         <div className="pb-drill-topline">
@@ -433,7 +450,7 @@ export default function PracticeView({
       <PracticeActionDock
         standaloneDrill={standaloneDrill}
         previousActual={previousActual}
-        handsFree={handsFreeAvailable && setHandsFreeSession && drill.mode === 'time' ? handsFree : null}
+        handsFree={coach}
         fieldMode={fieldMode}
         onStandardDisplay={() => setFieldMode(false)}
         drill={drill}

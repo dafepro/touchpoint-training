@@ -26,6 +26,10 @@ describe('instruction-first practice', () => {
       setup: ['Mark a lane. Walk it first to check the surface.'], steps: ['Pass the ball through the gate.']
     })
   })
+  it('includes the movement immediately before a prescribed hold', () => {
+    const drill = { instructions: 'Lie on your back. Lift your hips. Hold for 2 seconds, then lower slowly.' }
+    expect(activeGuidance(drill, coachingBrief(drill)).details).toEqual(['Lift your hips.', 'Hold for 2 seconds, then lower slowly.'])
+  })
   it('uses authored action, hold and foot directions on an unstructured personal drill', () => {
     const drill = { instructions: 'Use a ball and two cones. Roll to the marker. Then pull the ball back. Pause for two counts. Keep the same foot on the ball through the turn. Focus: Look up.' }
     const brief = coachingBrief(drill)
