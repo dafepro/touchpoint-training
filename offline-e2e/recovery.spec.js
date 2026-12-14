@@ -116,6 +116,10 @@ function voicePractice() {
 }
 
 async function expectCustomVoice(page, voice) {
+  // Loading the model and generating the first sentence are separate steps.
+  // Check both on a cold retry as well as after reopening the cached pack.
+  await expect(page.getByRole('button', { name: 'Audio coach', exact: true }))
+    .toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 })
   await expect.poll(() => page.evaluate(() => window.fieldVoiceBuffers.find(cue => cue.rms > 0.002)),
     { timeout: 15_000 }).toMatchObject({
     source: 'kitten', voice, sampleRate: 24000,
@@ -156,7 +160,6 @@ test('the voice pack downloads only on demand and a different voice works after 
   await expect(voice).toHaveAttribute('aria-pressed', 'false')
   expect(downloads()).toEqual([])
   await voice.click()
-  await expect(voice).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 })
   await expectCustomVoice(page, 'max')
   expect(downloads()).toEqual(kittenParts)
   await button('Back to practice, keeping your progress').click()
@@ -172,7 +175,6 @@ test('the voice pack downloads only on demand and a different voice works after 
   await button('Close dialog').click()
   expect(await page.evaluate(() => window.fieldVoiceBuffers)).toEqual([])
   await voice.click()
-  await expect(voice).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 })
   await expectCustomVoice(page, 'serena')
 })
 
