@@ -124,6 +124,7 @@ async function expectCustomVoice(page, voice) {
 }
 
 test('retrying an interrupted model download generates custom coaching without a refresh', async ({ page, site }) => {
+  test.setTimeout(90_000)
   site.setCatalog(voicePractice())
   await observePlayback(page)
   await page.goto(site.url)
@@ -143,6 +144,7 @@ test('retrying an interrupted model download generates custom coaching without a
 test('the voice pack downloads only on demand and a different voice works after an offline reload', async ({
   page, context, browserName, site
 }) => {
+  test.setTimeout(90_000)
   site.setCatalog(voicePractice())
   await observePlayback(page)
   const button = name => page.getByRole('button', { name, exact: true })

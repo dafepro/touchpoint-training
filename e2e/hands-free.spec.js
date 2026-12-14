@@ -4,7 +4,7 @@ import { kittenPart, kittenParts, observePlayback } from './voice-playback.js'
 
 // These journeys include real local inference, speech and clock time on shared CI CPUs.
 // The assertions on the actual playback intervals remain independent of render time.
-test.describe.configure({ timeout: 65_000 })
+test.describe.configure({ timeout: 90_000 })
 const controls = page => page.getByRole('region', { name: 'Practice controls' })
 const button = (page, name) => page.getByRole('button', { name, exact: true })
 const audioCoach = page => button(page, 'Audio coach')
@@ -174,7 +174,8 @@ test('a paused set waits for Resume, then both feet and rest run automatically u
   await expect(dock).toHaveAttribute('data-phase', 'rest', { timeout: 15_000 })
   await expect(dock).toContainText('Right foot')
   await expect(button(page, 'Skip rest')).toBeVisible()
-  await expect.poll(() => transcript(page), { timeout: 15_000 }).toMatch(/go! rest.*right foot.*tap the ball/i)
+  await expect.poll(() => transcript(page)).toMatch(/go! rest\./i)
+  await expect.poll(() => transcript(page), { timeout: 25_000 }).toMatch(/go! rest.*right foot.*tap the ball/i)
   await expect(dock).toHaveAttribute('data-phase', 'working', { timeout: 19_000 })
   await expect(dock).toContainText('Right foot')
   await expect(dock).toHaveAttribute('data-phase', 'rest')

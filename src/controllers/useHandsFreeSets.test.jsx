@@ -17,7 +17,7 @@ function runner(overrides = {}) {
   }
   const voice = {
     enable: vi.fn().mockResolvedValue(), speak: vi.fn().mockResolvedValue(),
-    prime: vi.fn(), cancel: vi.fn(), dispose: vi.fn(), setVoice: vi.fn()
+    playbackMs: () => performance.now(), prime: vi.fn(), cancel: vi.fn(), dispose: vi.fn(), setVoice: vi.fn()
   }
   createFieldVoice.mockReturnValue(voice)
   const view = renderHook(useHandsFreeSets, { initialProps: initial })
@@ -84,6 +84,27 @@ describe('coach voice selection', () => {
 })
 
 describe('spoken set control', () => {
+  it('generates the stop call in advance and holds the next beat when the audio clock lags', async () => {
+    const drill = { id: 'cones', title: 'Left touches', instructions: 'Use small touches.', mode: 'time', restSec: 3 }
+    const { voice, toggle, lines, end, play } = runner({ drill })
+    let audioTime = 0
+    voice.playbackMs = () => audioTime
+    await toggle()
+    expect(voice.prime).toHaveBeenCalledWith(['Three.', 'Two.', 'One.', 'Go!', 'Rest.'])
+    expect(lines()).toHaveLength(1)
+    end()
+    audioTime += 350
+    tick(350)
+    play()
+    end()
+    audioTime += 865
+    tick(1000)
+    expect(lines().at(-1)).toBe('Three.')
+    audioTime += 135
+    tick(135)
+    expect(lines().at(-1)).toBe('Two.')
+  })
+
   it('waits for every count-in clip even when the briefing has already finished', async () => {
     const { view, voice, toggle, play, end, initial, lines } = runner()
     const clips = Promise.withResolvers()

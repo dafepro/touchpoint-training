@@ -86,6 +86,15 @@ describe('audio coach', () => {
     expect(upcomingCoachLines(rest)).toContain(coachIntro({ ...taps, phase: 'ready' }).text)
   })
 
+  it('prepares a short stop and the upcoming foot even when circling back to a skipped set', () => {
+    const drill = { ...taps.drill, id: 'touches', restSec: 3 }
+    const row = { ...taps.row, drillId: drill.id, side: 'right', target: 3 }
+    const next = { ...row, id: 'skipped', side: 'left' }
+    const state = { ...taps, seconds: 3, row, drill, sessionRows: [next, row], assignment: { drills: [drill] } }
+    expect(upcomingCoachLines(state)).toEqual(['Rest.', expect.stringMatching(/Left foot.*3 seconds/)])
+    expect(coachCue(state, { ...state, row: next, phase: 'rest' })).toEqual({ text: 'Rest.', sound: 'rest' })
+  })
+
   it('keeps even a short target out of the briefing and gives the correct side again on resume', () => {
     const next = work({
       title: 'Ball rolls', instructions: 'Setup: Set out a ball.\nRoll the ball back.', mode: 'time', durationSec: 3

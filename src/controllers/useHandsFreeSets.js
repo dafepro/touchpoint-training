@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createFieldVoice } from '../lib/field-voice.js'
 import { COACH_VOICES, getCoachVoice, saveCoachVoice } from '../lib/coach-voices.js'
-import { coachCue, coachIntro, countIn, upcomingCoachLines } from '../domain/coach-script.js'
+import { coachCue, coachIntro, countIn, startCues, upcomingCoachLines } from '../domain/coach-script.js'
 import { COACH_ROUND_SECONDS } from '../domain/session.js'
 
 const visible = () => document.visibilityState === 'visible' && !document.querySelector('dialog[open]')
@@ -147,10 +147,19 @@ export default function useHandsFreeSets(options) {
       canPlay(latest.current) && identity(latest.current) === key
     function delay(action, ms) {
       const due = performance.now() + ms
-      voice.timeout = setTimeout(() => {
+      // WebKit's audio clock can fall behind the wall clock under load.
+      // Wait out the missing audio time so consecutive beats never crowd.
+      const audioDue = voice.player.playbackMs() + ms
+      function check() {
         if (!valid() || performance.now() - due > 1000) return cancel()
+        const remaining = audioDue - voice.player.playbackMs()
+        if (remaining > 15) {
+          voice.timeout = setTimeout(check, remaining)
+          return
+        }
         action()
-      }, ms)
+      }
+      voice.timeout = setTimeout(check, ms)
     }
     function beat(index) {
       if (!valid()) return
@@ -185,7 +194,7 @@ export default function useHandsFreeSets(options) {
     })
     // Generate the count while the instructions play. Never start a slow,
     // uneven countdown or fill gaps with a different voice.
-    beatsReady = voice.player.prime?.(countIn)
+    beatsReady = voice.player.prime?.(startCues(state))
   }
 
   function replay() {

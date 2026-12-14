@@ -176,7 +176,11 @@ export function createFieldVoice({ onInterrupted } = {}) {
     return Promise.all(texts.map(text => clip(text, true))).then(() => true, () => false)
   }
 
-  return { enable, setVoice, speak, prime, cancel, dispose }
+  function playbackMs() {
+    return context.currentTime * 1000
+  }
+
+  return { enable, setVoice, speak, prime, cancel, dispose, playbackMs }
 }
 
 // Start the audio context inside the original Start with audio gesture, before
