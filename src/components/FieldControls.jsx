@@ -1,8 +1,32 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 
 import Icon from './Icon.jsx'
 import Dialog from './Dialog.jsx'
 import { fieldCue } from '../domain/field-cues.js'
+import { COACH_VOICES } from '../lib/coach-voices.js'
+import '../styles/coach-voices.css'
+
+function CoachVoicePicker({ coach }) {
+  const group = useId()
+  const selected = COACH_VOICES.find(voice => voice.id === coach.voice) ?? COACH_VOICES[0]
+  return (
+    <fieldset className="pb-voice-picker" aria-labelledby={group} aria-describedby={group + '-hint'}>
+      <legend>
+        <span id={group}>Coach voice</span>
+        <small id={group + '-hint'}>{coach.status === 'on' ? 'Changes on next cue' : '~34 MB on first use'}</small>
+      </legend>
+      <div className="pb-voice-options">
+        {COACH_VOICES.map(({ id, name }) => (
+          <label key={id}>
+            <input type="radio" name={group} value={id} checked={id === selected.id}
+              onChange={() => coach.setVoice(id)} />
+            <span>{id === selected.id && <Icon name="check" size={15} />}{name}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
 
 export default function FieldControls({ large, onLarge, onOpen, spoken = false, coach, phase, paused, seconds, countdown, identity, active }) {
   const [open, setOpen] = useState(false)
@@ -10,6 +34,7 @@ export default function FieldControls({ large, onLarge, onOpen, spoken = false, 
   const [audioStatus, setAudioStatus] = useState('Sound off')
   const [awake, setAwake] = useState(false)
   const [wakeStatus, setWakeStatus] = useState('Screen awake off')
+  const wakeFailed = /unavailable|unsupported|released/i.test(wakeStatus)
   const keepAwake = awake || spoken
   const audio = useRef(null)
   const previous = useRef(null)
@@ -150,11 +175,17 @@ export default function FieldControls({ large, onLarge, onOpen, spoken = false, 
   return (
     <>
       <button className="pb-field-trigger" type="button" aria-label="Field settings" title="Field settings"
-        aria-haspopup="dialog" aria-expanded={open} onClick={() => { onOpen?.(); setOpen(true) }}>
+        aria-haspopup="dialog" aria-expanded={open} onClick={event => {
+          // Safari leaves focus on the rep counter after a touch.
+          event.currentTarget.focus({ preventScroll: true })
+          onOpen?.()
+          setOpen(true)
+        }}>
         <Icon name="settings" size={19} />
       </button>
       {open && (
         <Dialog title="Field settings" className="pb-field-dialog" onClose={() => setOpen(false)}>
+          {typeof coach?.setVoice === 'function' && <CoachVoicePicker coach={coach} />}
           <div className="pb-field-options">
             {onLarge && <button
               type="button"
@@ -170,15 +201,15 @@ export default function FieldControls({ large, onLarge, onOpen, spoken = false, 
                 <Icon name="volume" /> Pause music for cues
               </button>
             )}
-            <button type="button" aria-label="Audible cues" title="Audible cues" aria-pressed={sound && !spoken} disabled={spoken} onClick={toggleSound}>
+            {!spoken && <button type="button" aria-label="Audible cues" title="Audible cues" aria-pressed={sound} onClick={toggleSound}>
               <Icon name={sound ? 'volume' : 'muted'} /> Audible cues
-            </button>
-            <button
+            </button>}
+            {!spoken && <button
               type="button"
               aria-label="Keep screen awake"
               title="Keep screen awake"
               aria-pressed={keepAwake}
-              disabled={!active || spoken}
+              disabled={!active}
               onClick={() => setAwake(!awake)}
             >
               <svg
@@ -195,22 +226,24 @@ export default function FieldControls({ large, onLarge, onOpen, spoken = false, 
                 <circle cx="12" cy="11" r="3" />
                 <path d="M10 19h4" />
               </svg> Keep screen awake
-            </button>
+            </button>}
           </div>
           <p
             role="status"
             className={
-              /unavailable|unsupported|suspended|released/i.test(`${audioStatus} ${wakeStatus}`)
+              wakeFailed || (!spoken && /unavailable|suspended/i.test(audioStatus))
                 ? undefined
                 : 'qt-visually-hidden'
             }
           >
-            {audioStatus} · {wakeStatus}
+            {spoken
+              ? wakeFailed ? 'Keep your screen on. This phone may lock during practice.' : wakeStatus
+              : `${audioStatus} · ${wakeStatus}`}
           </p>
           {spoken ? (
             <>
-              <p>Listen first. Your timer starts on Go. Timed sets and rest run automatically. Tap Done for reps.</p>
-              <p>Keep the app open. The coach gives self-paced drills one minute each.</p>
+              <p>Keep the app open. Your timer starts on Go. Timed sets and rest run automatically.
+                Self-paced drills last one minute. Tap Done for reps.</p>
               {coach?.solo && <p>Your phone and music app decide whether playback pauses or gets quieter.</p>}
             </>
           ) : sound && <p>Keep this page visible for sound.</p>}

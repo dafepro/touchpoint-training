@@ -24,7 +24,12 @@ self.addEventListener('install', event => {
 });
 // No skipWaiting or clients.claim: an update never replaces an open practice.
 self.addEventListener('activate', event => {
-  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('quicktrack-training-shell-') && key !== CACHE).map(key => caches.delete(key)))));
+  // Activation waits for the old shell's tabs to close. Retire only the
+  // previous public voice downloads, never saved sessions or the current pack.
+  const oldVoices = ['touchpoint-field-voice-v1', 'touchpoint-coaching-phrases-v1'];
+  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key =>
+    oldVoices.includes(key) || (key.startsWith('quicktrack-training-shell-') && key !== CACHE)
+  ).map(key => caches.delete(key)))));
 });
 self.addEventListener('fetch', event => {
   const request = event.request, url = new URL(request.url);
@@ -56,9 +61,8 @@ export function offlineShellPlugin(enabled) {
         ([name]) =>
           name === 'index.html' ||
           name === 'source.html' ||
-          // The page caches the optional phrase dictionary on voice opt-in.
-          (/^assets\/[a-zA-Z0-9_-]+\.(js|css|woff2|svg|png)$/.test(name) &&
-            !/^assets\/neural-phrases-[a-zA-Z0-9_-]+\.js$/.test(name))
+          // The player downloads model binaries only after opting into audio.
+          /^assets\/[a-zA-Z0-9_-]+\.(js|css|woff2|svg|png)$/.test(name)
       )
       const paths = [
         ...entries.map(([name]) => `/${name}`),

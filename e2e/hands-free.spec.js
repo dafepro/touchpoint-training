@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { test, expect, catalog, capture, noHorizontalOverflow } from './fixtures.js'
-import { observePlayback } from './voice-playback.js'
+import { kittenPart, kittenParts, observePlayback } from './voice-playback.js'
 
+// These journeys include real local inference, speech and clock time on shared CI CPUs.
+// The assertions on the actual playback intervals remain independent of render time.
+test.describe.configure({ timeout: 90_000 })
 const controls = page => page.getByRole('region', { name: 'Practice controls' })
 const button = (page, name) => page.getByRole('button', { name, exact: true })
 const audioCoach = page => button(page, 'Audio coach')
@@ -13,7 +16,15 @@ const heard = (page, from = 0) => page.evaluate(
 const transcript = async (page, from = 0) => (await heard(page, from)).map(cue => cue.text).join(' ')
 const starts = ['Three.', 'Two.', 'One.', 'Go!']
 const finish = 'Full time! Nice work. What was your favorite move today?'
-const wasm = url => url.pathname.endsWith('.wasm') && !url.searchParams.has('import')
+
+function watchDownloads(page) {
+  const parts = []
+  page.on('request', request => {
+    const part = kittenPart(new URL(request.url()).pathname)
+    if (part) parts.push(part)
+  })
+  return parts
+}
 
 async function loadPractice(page, sample, action = 'Start practice') {
   await page.route('**/api/catalog', route => route.fulfill({ json: sample }))
@@ -37,7 +48,7 @@ async function timedPractice(page, { seconds = 3, rest = 0, bothFeet = false, in
 
 async function enableCoach(page) {
   await audioCoach(page).click()
-  await expect(audioCoach(page)).toHaveAttribute('aria-pressed', 'true')
+  await expect(audioCoach(page)).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 })
 }
 
 // Record the clock transitions together with the actual last Web Audio buffer.
@@ -58,14 +69,15 @@ async function watchStart(page) {
   })
 }
 
-test('public Toe Taps plays neural instructions before the count and the clock starts on Go', async ({ page }, testInfo) => {
+test('Toe Taps loads Max on demand, finishes the instructions, then counts down and starts on Go', async ({ page }, testInfo) => {
   await observePlayback(page)
-  const downloads = []
-  page.on('request', request => { if (wasm(new URL(request.url()))) downloads.push(request.url()) })
+  const downloads = watchDownloads(page)
   const { practices } = JSON.parse(readFileSync(new URL('../public/practice-additions.json', import.meta.url)))
   const sample = structuredClone(catalog)
   sample.assignments[0].drills = [practices.flatMap(p => p.assignment.drills).find(d => d.title === 'Toe Taps')]
   await loadPractice(page, sample)
+  expect(downloads).toEqual([])
+  expect(await cueCount(page)).toBe(0)
   await watchStart(page)
   await enableCoach(page)
   const dock = controls(page)
@@ -75,16 +87,20 @@ test('public Toe Taps plays neural instructions before the count and the clock s
   await expect(dock).toContainText('Starts on Go')
   await expect(button(page, 'Pause instructions')).toBeInViewport()
   await expect(repeat(page)).toBeInViewport()
-  await expect.poll(() => transcript(page)).toMatch(/toe taps.*45 seconds.*switching feet/i)
+  await expect.poll(() => transcript(page), { timeout: 15_000 }).toMatch(/toe taps.*45 seconds.*switching feet/i)
   await noHorizontalOverflow(page)
   await capture(page, testInfo, 'audio-coach-listen')
   await expect(dock).toHaveAttribute('data-phase', 'working', { timeout: 18_000 })
   const cues = await heard(page)
   expect(cues.map(cue => cue.text)).toEqual([expect.stringMatching(/toe taps/i), ...starts])
-  expect(cues.every(cue => cue.source === 'neural')).toBe(true)
-  expect(cues.slice(1).every(cue => cue.duration < 0.9)).toBe(true)
+  expect(downloads.sort()).toEqual(kittenParts)
+  for (const cue of cues) expect(cue).toMatchObject({ source: 'kitten', voice: 'max', sampleRate: 24000 })
+  expect(cues.slice(1).every(cue => cue.duration <= 0.9)).toBe(true)
+  for (const [index, cue] of cues.slice(1).entries()) {
+    expect(cue.startedAt).toBeGreaterThanOrEqual(cues[index].endedAt)
+    if (index) expect(cue.startedAt - cues[index].startedAt).toBeGreaterThan(0.9)
+  }
   expect(cues[0].stopped).toBeFalsy()
-  expect(downloads).toEqual([])
   const stages = await page.evaluate(() => window.startStages)
   expect(stages.filter(s => ['3', '2', '1'].includes(s.stage))).toEqual(
     starts.slice(0, 3).map((spoken, i) => ({ stage: String(3 - i), phase: 'ready', spoken }))
@@ -93,6 +109,48 @@ test('public Toe Taps plays neural instructions before the count and the clock s
   expect(stages.some(s => s.stage === 'go')).toBe(true)
   await expect(dock.getByRole('button', { name: /^(Log|Done|Finish)/ })).toHaveCount(0)
   await expect(dock.getByRole('timer')).toHaveText(/0:4[0-4]/)
+})
+
+test('choosing Danny stays quiet across reload, and switching to Serena replaces the same custom briefing', async ({ page }, testInfo) => {
+  await observePlayback(page)
+  const downloads = watchDownloads(page)
+  const picker = page.getByRole('group', { name: 'Coach voice' })
+  const radio = name => picker.getByRole('radio', { name, exact: true })
+  await timedPractice(page, { seconds: 27 })
+  await button(page, 'Field settings').click()
+  await expect(radio('Max')).toBeChecked()
+  await radio('Danny').check()
+  await button(page, 'Close dialog').click()
+  await button(page, 'Back to practice, keeping your progress').click()
+  await expect(button(page, 'Continue practice')).toBeVisible()
+  await page.reload()
+  await button(page, 'Continue practice').click()
+  await expect(audioCoach(page)).toHaveAttribute('aria-pressed', 'false')
+  expect(downloads).toEqual([])
+  expect(await cueCount(page)).toBe(0)
+
+  await enableCoach(page)
+  await expect.poll(() => transcript(page), { timeout: 15_000 }).toMatch(/27 seconds.*tap the ball gently/i)
+  const remaining = await controls(page).getByRole('status').filter({ hasText: 'Timer stopped' }).innerText()
+  const [first] = await heard(page)
+  expect(first).toMatchObject({ source: 'kitten', voice: 'danny', sampleRate: 24000 })
+  await button(page, 'Field settings').click()
+  await expect(radio('Danny')).toBeChecked()
+  await radio('Serena').check()
+  await expect(radio('Serena')).toBeChecked()
+  await noHorizontalOverflow(page)
+  await capture(page, testInfo, 'audio-coach-choose-voice')
+  await button(page, 'Close dialog').click()
+  const paused = await controls(page).getByRole('timer').innerText()
+  expect(remaining).toContain(paused)
+  expect((await heard(page))[0].stopped).toBe(true)
+  await button(page, 'Resume set').click()
+  await expect.poll(() => transcript(page, 1)).toBe(first.text)
+  const [, second] = await heard(page)
+  expect(second).toMatchObject({ source: 'kitten', voice: 'serena', sampleRate: 24000 })
+  expect([second.duration, second.rms]).not.toEqual([first.duration, first.rms])
+  expect(downloads.sort()).toEqual(kittenParts)
+  await expect(controls(page)).toContainText(paused)
 })
 
 test('a paused set waits for Resume, then both feet and rest run automatically until a rep count needs Done', async ({ page, context }, testInfo) => {
@@ -111,17 +169,18 @@ test('a paused set waits for Resume, then both feet and rest run automatically u
   await button(page, 'Close dialog').click()
   expect(await cueCount(page)).toBe(0)
   await button(page, 'Resume set').click()
-  await expect.poll(() => transcript(page)).toMatch(/left foot.*tap the ball/i)
-  expect((await heard(page))[0].source).toBe('flite')
+  await expect.poll(() => transcript(page), { timeout: 15_000 }).toMatch(/left foot.*tap the ball/i)
+  expect((await heard(page))[0]).toMatchObject({ source: 'kitten', voice: 'max' })
   await expect(dock).toHaveAttribute('data-phase', 'rest', { timeout: 15_000 })
   await expect(dock).toContainText('Right foot')
   await expect(button(page, 'Skip rest')).toBeVisible()
-  await expect.poll(() => transcript(page)).toMatch(/go! rest.*right foot.*tap the ball/i)
-  await expect(dock).toHaveAttribute('data-phase', 'working', { timeout: 12_000 })
+  await expect.poll(() => transcript(page)).toMatch(/go! rest\./i)
+  await expect.poll(() => transcript(page), { timeout: 25_000 }).toMatch(/go! rest.*right foot.*tap the ball/i)
+  await expect(dock).toHaveAttribute('data-phase', 'working', { timeout: 19_000 })
   await expect(dock).toContainText('Right foot')
   await expect(dock).toHaveAttribute('data-phase', 'rest')
   await button(page, 'Skip rest').click()
-  await expect.poll(() => transcript(page)).toMatch(/synthetic passing count.*3 reps.*tap done/i)
+  await expect.poll(() => transcript(page), { timeout: 15_000 }).toMatch(/synthetic passing count.*3 reps.*tap done/i)
   expect((await heard(page)).filter(cue => cue.text === 'Go!')).toHaveLength(2)
   await dock.getByRole('spinbutton', { name: 'Reps to record' }).fill('2')
   await button(page, 'Done · 2 reps').click()
@@ -143,19 +202,19 @@ test('Start with audio briefs each timed drill before Go and saves the last inte
     { ...timed, id: 'return', title: 'Ball rolls', instructions: 'Roll the ball back.' }
   ]
   await loadPractice(page, sample, 'Start with audio')
-  await expect(audioCoach(page)).toHaveAttribute('aria-pressed', 'true')
+  await expect(audioCoach(page)).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 })
   await expect(controls(page)).toHaveAttribute('data-phase', 'ready')
   await expect(controls(page)).toHaveAttribute('data-coach-stage', 'listen')
   await expect(controls(page)).toContainText('0:02')
-  await expect.poll(() => transcript(page)).toMatch(/tap the ball/i)
+  await expect.poll(() => transcript(page), { timeout: 15_000 }).toMatch(/tap the ball/i)
   await repeat(page).click()
-  await expect.poll(() => transcript(page)).toMatch(/tap the ball.*tap the ball/i)
+  await expect.poll(() => transcript(page), { timeout: 15_000 }).toMatch(/tap the ball.*tap the ball/i)
   expect((await heard(page))[0].stopped).toBe(true)
   await expect(page.getByRole('heading', { name: 'Ball rolls', exact: true })).toBeVisible({ timeout: 15_000 })
   await expect(controls(page)).toHaveAttribute('data-coach-stage', 'listen')
-  await expect.poll(() => transcript(page)).toMatch(/go! ball rolls.*roll the ball back/i)
+  await expect.poll(() => transcript(page), { timeout: 15_000 }).toMatch(/go! ball rolls.*roll the ball back/i)
   await expect(page.getByLabel('Recorded work')).toContainText('0:04Timed work', { timeout: 15_000 })
-  await expect.poll(() => transcript(page)).toContain(finish)
+  await expect.poll(() => transcript(page), { timeout: 15_000 }).toContain(finish)
   expect((await heard(page)).slice(2).map(cue => cue.text)).toEqual([
     ...starts, expect.stringMatching(/ball rolls/i), ...starts, finish
   ])
@@ -172,9 +231,9 @@ test('warm-up and cooldown count in around a rep drill, and Repeat keeps the edi
   practice.drills = [drill]
   await loadPractice(page, sample)
   await enableCoach(page)
-  await expect.poll(() => transcript(page), { timeout: 12_000 }).toMatch(/easy marching.*three\. two\. one\. go!/i)
+  await expect.poll(() => transcript(page), { timeout: 19_000 }).toMatch(/easy marching.*three\. two\. one\. go!/i)
   await button(page, 'Skip to set 1').click()
-  await expect.poll(() => transcript(page)).toMatch(/glute bridges.*lift your hips.*2 seconds.*tap done/i)
+  await expect.poll(() => transcript(page), { timeout: 15_000 }).toMatch(/glute bridges.*lift your hips.*2 seconds.*tap done/i)
   const actual = controls(page).getByRole('spinbutton', { name: 'Reps to record' })
   await actual.fill('2')
   await noHorizontalOverflow(page)
@@ -184,10 +243,10 @@ test('warm-up and cooldown count in around a rep drill, and Repeat keeps the edi
   await expect.poll(() => transcript(page, beforeRepeat)).toMatch(/2 seconds/i)
   await expect(actual).toHaveValue('2')
   await button(page, 'Done · 2 reps').click()
-  await expect.poll(() => transcript(page)).toMatch(/walk easily/i)
+  await expect.poll(() => transcript(page), { timeout: 15_000 }).toMatch(/walk easily/i)
   await expect(page.getByLabel('Recorded work')).toContainText('2Reps recorded', { timeout: 15_000 })
   await expect(page.getByLabel('Recorded work')).toContainText('Cooldown · 0:03')
-  await expect.poll(() => transcript(page)).toContain(finish)
+  await expect.poll(() => transcript(page), { timeout: 15_000 }).toContain(finish)
   expect((await heard(page)).slice(-5).map(cue => cue.text)).toEqual([...starts, finish])
   await expect(audioCoach(page)).toHaveCount(0)
 })
@@ -201,7 +260,7 @@ test('a guided free-play round stops for help and Repeat while paused never auth
   practice.drills = [drill]
   await loadPractice(page, sample)
   await enableCoach(page)
-  await expect.poll(() => transcript(page)).toMatch(/one minute.*roll the ball/i)
+  await expect.poll(() => transcript(page), { timeout: 15_000 }).toMatch(/one minute.*roll the ball/i)
   await button(page, 'Drill guide').click()
   await expect.poll(() => page.evaluate(() => window.fieldVoiceBuffers.at(-1)?.stopped)).toBe(true)
   await button(page, 'Close dialog').click()
@@ -224,7 +283,7 @@ test('repeating during work preserves the time, and pausing instructions cancels
   await timedPractice(page, { seconds: 8, pause: false })
   await enableCoach(page)
   const dock = controls(page)
-  await expect(dock).toHaveAttribute('data-phase', 'working', { timeout: 12_000 })
+  await expect(dock).toHaveAttribute('data-phase', 'working', { timeout: 19_000 })
   await expect(dock.getByRole('timer')).toHaveText(/0:0[67]/)
   const before = await cueCount(page)
   await repeat(page).click()
@@ -237,7 +296,7 @@ test('repeating during work preserves the time, and pausing instructions cancels
   await watchStart(page)
   await button(page, 'Resume set').click()
   await expect(dock).toHaveAttribute('data-coach-stage', 'listen')
-  await expect(dock).toHaveAttribute('data-phase', 'working', { timeout: 12_000 })
+  await expect(dock).toHaveAttribute('data-phase', 'working', { timeout: 19_000 })
   expect((await heard(page, before)).filter(cue => cue.text === 'Go!')).toHaveLength(1)
   expect(await page.evaluate(() => window.startStages.at(-1).time)).toBe(remaining)
 })
@@ -247,7 +306,7 @@ test('backgrounding a guided set stops the clock and a manual resume waits for t
   await timedPractice(page, { pause: false })
   const dock = controls(page)
   await enableCoach(page)
-  await expect(dock).toHaveAttribute('data-phase', 'working', { timeout: 12_000 })
+  await expect(dock).toHaveAttribute('data-phase', 'working', { timeout: 19_000 })
   await page.evaluate(() => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
     document.dispatchEvent(new Event('visibilitychange'))
@@ -289,21 +348,16 @@ test('an unavailable custom briefing can be retried on the same paused set witho
   await timedPractice(page)
   const dock = controls(page)
   const paused = await dock.getByRole('timer').innerText()
-  await page.route(wasm, async route => {
-    // Keep integrity valid to isolate the HTTP outage from a corrupt payload.
-    const original = await route.fetch()
-    await route.fulfill({ response: original, status: 503 })
-  }, { times: 1 })
-  await enableCoach(page)
-  await button(page, 'Resume set').click()
+  await page.route(url => kittenPart(url.pathname) === 'runtime', route => route.abort('failed'), { times: 1 })
+  await audioCoach(page).click()
   await expect(audioCoach(page)).toContainText(/voice unavailable/i)
   await expect(audioCoach(page)).toHaveAttribute('aria-pressed', 'false')
   await expect(dock.getByRole('timer')).toHaveText(paused)
   expect(await cueCount(page)).toBe(0)
   await enableCoach(page)
   await button(page, 'Resume set').click()
-  await expect.poll(() => transcript(page)).toMatch(/tap the ball/i)
-  expect((await heard(page))[0].source).toBe('flite')
+  await expect.poll(() => transcript(page), { timeout: 15_000 }).toMatch(/tap the ball/i)
+  expect((await heard(page))[0]).toMatchObject({ source: 'kitten', voice: 'max' })
 })
 
 test('turning the coach off during rest after reps switches the next drill back to a manual start', async ({ page }) => {

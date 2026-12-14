@@ -1,6 +1,7 @@
 import { test as base, expect } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { validateCatalog } from '../src/domain/index.js'
+import { silenceAudio } from './voice-playback.js'
 
 const requirements = {
   settings: ['indoor', 'outdoor'],
@@ -98,6 +99,7 @@ export async function installSyntheticRoutes(context) {
 
 export const test = base.extend({
   page: async ({ page, context }, use, testInfo) => {
+    await context.addInitScript(silenceAudio)
     await installSyntheticRoutes(context)
     const errors = []
     page.on('pageerror', (error) => errors.push(error.message))

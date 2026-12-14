@@ -3,16 +3,16 @@ import assert from 'node:assert/strict'
 import { runInNewContext } from 'node:vm'
 import { offlineShellPlugin, offlineWorker } from './offline-shell.mjs'
 
-test('offline installation contains both decoders without preloading either optional voice', () => {
+test('offline installation includes the speech worker without preloading KittenTTS binaries', () => {
   const files = [
-    'assets/field-voice-worker-12345.js', 'assets/field-voice-12345.wasm',
-    'assets/index-12345.js', 'assets/neural-phrases-worker-12345.js'
+    'assets/field-voice-worker-12345.js', 'assets/kitten-runtime-12345.wasm',
+    'assets/index-12345.js', 'assets/kitten-english-12345.onnx', 'assets/kitten-max-12345.bin'
   ]
   const bundle = Object.fromEntries(files.map(name => [name, { type: 'asset', source: name }]))
   let script
   offlineShellPlugin(true).generateBundle.call({ emitFile: ({ source }) => { script = source } }, {}, bundle)
   assert.ok(script.includes(files[0]) && script.includes(files[2]))
-  assert.ok(!script.includes(files[1]) && !script.includes(files[3]))
+  assert.ok(!script.includes(files[1]) && !script.includes(files[3]) && !script.includes(files[4]))
 })
 
 function worker({
@@ -57,7 +57,8 @@ function worker({
     clearTimeout,
     caches: {
       open: async () => cache,
-      keys: async () => ['quicktrack-training-shell-old', 'quicktrack-training-shell-new', 'other-app'],
+      keys: async () => ['quicktrack-training-shell-old', 'quicktrack-training-shell-new', 'other-app',
+        'touchpoint-field-voice-v1', 'touchpoint-coaching-phrases-v1', 'touchpoint-kitten-v1'],
       delete: async (key) => deleted.push(key)
     }
   })
@@ -119,7 +120,7 @@ test('installs a complete shell, keeps other app caches, and never forces an upd
     }
   })
   await promise
-  assert.deepEqual(w.deleted, ['quicktrack-training-shell-old'])
+  assert.deepEqual(w.deleted, ['quicktrack-training-shell-old', 'touchpoint-field-voice-v1', 'touchpoint-coaching-phrases-v1'])
   assert.equal(w.handlers.message, undefined)
 })
 test('failed installation removes only the incomplete new shell', async () => {

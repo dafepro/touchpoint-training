@@ -26,6 +26,8 @@ export function createFieldVoice({ onInterrupted } = {}) {
   let ready = false
   let generation = 0
   const clips = new Map()
+  const controller = new AbortController()
+  let voice = 'max'
 
   function releaseMix() {
     restoreMix?.()
@@ -44,7 +46,9 @@ export function createFieldVoice({ onInterrupted } = {}) {
   }
 
   function dispose() {
+    if (disposed) return
     disposed = true
+    controller.abort()
     ready = false
     cancel()
     clips.clear()
@@ -65,14 +69,14 @@ export function createFieldVoice({ onInterrupted } = {}) {
     let timeout
     try {
       const unlock = context.resume()
-      const loaded = createVoiceEngine(context).then((result) => {
+      const loaded = createVoiceEngine(controller.signal).then((result) => {
         if (disposed) result.dispose()
         else engine = result
       })
       await Promise.race([
         Promise.all([unlock, loaded]),
         new Promise((_, reject) => {
-          timeout = setTimeout(() => reject(new Error('Voice setup timed out')), 20000)
+          timeout = setTimeout(() => reject(new Error('Voice setup timed out')), 120000)
         })
       ])
       if (disposed || context?.state !== 'running') throw new Error('Voice interrupted')
@@ -92,11 +96,24 @@ export function createFieldVoice({ onInterrupted } = {}) {
     }
   }
 
-  function clip(text) {
+  function setVoice(next) {
+    if (next === voice) return
+    cancel()
+    engine?.clearQueue()
+    clips.clear()
+    voice = next
+  }
+
+  function clip(text, upcoming = false) {
     if (!ready) return Promise.reject(new Error('Voice unavailable'))
     const cached = clips.get(text)
-    if (cached) return cached
-    const pending = engine.synthesize(text).then(levelVoice)
+    if (cached) {
+      if (!upcoming) engine.prioritize?.(text, voice)
+      clips.delete(text)
+      clips.set(text, cached)
+      return cached
+    }
+    const pending = engine.synthesize(text, voice, upcoming).then(levelVoice)
     clips.set(text, pending)
     if (clips.size > maxClips) clips.delete(clips.keys().next().value)
     pending.catch(() => {
@@ -154,10 +171,16 @@ export function createFieldVoice({ onInterrupted } = {}) {
   }
 
   function prime(texts) {
-    for (const text of texts) clip(text).catch(() => {})
+    // Background hints are opportunistic. Required count-in beats are
+    // awaited by the briefing before its first tick can play.
+    return Promise.all(texts.map(text => clip(text, true))).then(() => true, () => false)
   }
 
-  return { enable, speak, prime, cancel, dispose }
+  function playbackMs() {
+    return context.currentTime * 1000
+  }
+
+  return { enable, setVoice, speak, prime, cancel, dispose, playbackMs }
 }
 
 // Start the audio context inside the original Start with audio gesture, before

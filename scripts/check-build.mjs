@@ -1,3 +1,4 @@
+import { assets } from './field-voice/kitten-assets.mjs'
 import { createHash } from 'node:crypto'
 import { readdir, readFile } from 'node:fs/promises'
 import { basename, resolve } from 'node:path'
@@ -20,27 +21,19 @@ if (paths.includes(resolve(directory, 'sw.js')) === expectedDemo)
 const scripts = paths.filter((path) => path.endsWith('.js'))
 const scriptContents = await Promise.all(scripts.map((path) => readFile(path, 'utf8')))
 const text = scriptContents.join('\n')
-const packs = paths.filter(path => /^field-voice-[a-zA-Z0-9_-]{8,}\.wasm$/.test(basename(path)))
-const voiceWorker = scripts.find(path => /^field-voice-worker-[a-zA-Z0-9_-]+\.js$/.test(basename(path)))
-const phrases = scripts.find(path => /^neural-phrases-worker-[a-zA-Z0-9_-]+\.js$/.test(basename(path)))
-const dictionary = await readFile(new URL('../src/lib/voice/neural-phrases.json', import.meta.url))
-if (!phrases || !text.includes(createHash('sha256').update(dictionary).digest('hex')))
-  throw new Error('Expected an optional neural voice dictionary with its own cache revision')
-const cues = JSON.parse(dictionary)
-const phraseChunk = scriptContents[scripts.indexOf(phrases)]
-for (const line of ['Three.', 'Two.', 'One.', 'Go!']) {
-  if (!cues[line] || !phraseChunk.includes(cues[line]))
-    throw new Error('Missing neural countdown clip in the optional voice dictionary')
-}
-if (packs.length !== 1 || !voiceWorker) throw new Error('Separate field voice worker or voice pack missing')
-const integrity = 'sha256-' + createHash('sha256').update(await readFile(packs[0])).digest('base64')
-if (!text.includes(integrity)) throw new Error('Voice integrity differs from the packaged model')
-if (!expectedDemo) {
-  const sw = await readFile(resolve(directory, 'sw.js'), 'utf8')
-  if (!sw.includes(basename(voiceWorker)) || sw.includes(basename(packs[0])))
-    throw new Error('The offline shell must include the voice worker and leave the voice download optional')
-  if (sw.includes(basename(phrases)))
-    throw new Error('The offline shell must leave the neural phrases optional')
+const binaries = paths.filter(path => /\.(wasm|onnx|bin)$/.test(path))
+const workers = scripts.filter(path => /^field-voice-worker-[a-zA-Z0-9_-]+\.js$/.test(basename(path)))
+if (binaries.length !== assets.length || workers.length !== 1)
+  throw new Error('Expected a single voice worker and the pinned KittenTTS assets')
+const sw = expectedDemo ? '' : await readFile(resolve(directory, 'sw.js'), 'utf8')
+if (!expectedDemo && !sw.includes(basename(workers[0])))
+  throw new Error('The offline shell must include the voice worker')
+for (const { url, sha256 } of assets) {
+  const data = await readFile(resolve(directory, url.slice(1)))
+  const integrity = 'sha256-' + Buffer.from(sha256, 'hex').toString('base64')
+  if (createHash('sha256').update(data).digest('hex') !== sha256 || !text.includes(integrity) || !text.includes(url))
+    throw new Error('Voice integrity or URL differs from the packaged model ' + url)
+  if (sw.includes(basename(url))) throw new Error('The voice download must remain optional')
 }
 const containsDemo = text.includes('SYNTHETIC_TRAINING_DEMO_ONLY')
 if (text.includes('LOCAL_PRIVATE_TRAINING_PREVIEW_ONLY'))

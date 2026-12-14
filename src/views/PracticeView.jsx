@@ -126,7 +126,7 @@ export default function PracticeView({
     sessionId, audioLaunch, setHandsFreeSession, interrupt: onInterruptHandsFree, phase: saved ? 'complete' : phase,
     available: coachAvailable, blocked: modalOpen || showDemo || showGuide,
     paused: coachPaused, seconds: coachSeconds, row: sets[currentSetIndex], drill, advance: onCoachAdvance,
-    practiceSeconds, totalSeconds, warmup, cooldown, handledWarmupCue, assignment, standaloneDrill, drillIndex,
+    practiceSeconds, totalSeconds, warmup, cooldown, handledWarmupCue, assignment, sessionRows, standaloneDrill, drillIndex,
     drillCount: count, finalRow, saved, saveError, finishing,
     completedCount: saved ? completedCount : sessionRows.filter(row => row.status === 'done').length,
     totalCount: saved ? totalCount : sessionRows.length
@@ -225,7 +225,7 @@ export default function PracticeView({
     <FieldControls
       large={fieldMode}
       onLarge={interval ? undefined : setFieldMode}
-      onOpen={handsFree.status === 'on' ? pauseForHelp : undefined}
+      onOpen={handsFree.status === 'loading' ? handsFree.toggle : handsFree.status === 'on' ? pauseForHelp : undefined}
       spoken={handsFree.status === 'on'}
       coach={coach}
       phase={phase}

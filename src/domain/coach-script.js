@@ -109,17 +109,30 @@ export function coachIntro(state, { replay = false, resume = false } = {}) {
   return { text: withSetup(lines(intro, dose + '.'), setup, move) }
 }
 
+const shortRest = 'Rest.'
+
+export function startCues({ phase, drill, finalRow }) {
+  // Generating even one word can outlast a three-second round on a slow
+  // device. Have it ready before the first beat, in the selected voice.
+  if (phase !== 'warmup' && phase !== 'cooldown' && !finalRow && drill?.restSec > 0 && drill.restSec <= 5)
+    return [...countIn, shortRest]
+  return countIn
+}
+
 function rest(previous, state) {
   const { seconds, completedCount, totalCount } = state
   if (!(seconds > 0)) return null
-  const time = seconds <= 5 ? 'Rest.' : `Rest for ${duration(seconds)}.`
+  // A very short recovery needs the stop signal immediately. The next
+  // briefing names the foot before starting the new set.
+  if (seconds <= 5) return { text: shortRest, sound: 'rest' }
+  const time = `Rest for ${duration(seconds)}.`
   let progress = ''
   if (seconds >= 12 && previous?.phase === 'working' && completedCount > previous.completedCount) {
     if (completedCount === 1) progress = 'First set done!'
     else if (completedCount === totalCount - 1) progress = 'One set left!'
     else if (completedCount === Math.ceil(totalCount / 2)) progress = 'Half the sets done!'
   }
-  return { text: lines(time, progress, sideOf(state)), shortText: 'Rest.', sound: 'rest' }
+  return { text: lines(time, progress, sideOf(state)), shortText: shortRest, sound: 'rest' }
 }
 
 // Change roles or direction only when the movement itself calls for it.
@@ -171,4 +184,42 @@ export function coachCue(previous, state, { replay = false } = {}) {
   if (seconds >= 10 && seconds === Math.floor(target / 2))
     return { text: `Halfway! ${challenge(state)}`, optional: true }
   return null
+}
+
+// Synthesize likely upcoming lines while there is time to spare. The live
+// state machine still decides what to say, so skipping or editing a rest cannot
+// play an obsolete instruction. Nothing from this lookahead is persisted.
+export function upcomingCoachLines(state) {
+  const { phase, row, drill, sessionRows, assignment, seconds } = state
+  const lines = new Set()
+  function at(n) {
+    if (n == null || n <= 0 || n >= seconds) return
+    const cue = coachCue({ ...state, seconds: n + 1 }, { ...state, seconds: n })
+    if (cue?.text) lines.add(cue.text)
+  }
+  if (phase === 'rest') {
+    at(10)
+    const next = coachIntro({ ...state, phase: 'ready' })
+    if (next) lines.add(next.text)
+  } else if (phase === 'working') {
+    at(Math.floor((row?.target || state.totalSeconds) / 2))
+    at(5)
+    const pos = sessionRows?.findIndex(s => s.id === row?.id)
+    const pending = s => s.status !== 'done' && s.id !== row.id
+    const following = pos >= 0 && (sessionRows.slice(pos + 1).find(pending) || sessionRows.find(pending))
+    const nextDrill = following && assignment?.drills?.find(d => d.id === following.drillId)
+    if (nextDrill && drill.restSec > 0) {
+      const cue = rest(state, { ...state, seconds: drill.restSec, row: following,
+        drill: nextDrill, completedCount: state.completedCount + 1 })
+      if (cue) lines.add(cue.text)
+      if (drill.restSec <= 5) {
+        const intro = coachIntro({ ...state, phase: 'ready', row: following, drill: nextDrill })
+        if (intro) lines.add(intro.text)
+      }
+    } else if (state.completedCount === state.totalCount - 1) lines.add(finishCue)
+  } else if (phase === 'cooldown' || phase === 'warmup') {
+    at(Math.floor((state.cooldown || state.warmup).durationSec / 2))
+    if (phase === 'cooldown') lines.add(finishCue)
+  }
+  return [...lines]
 }

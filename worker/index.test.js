@@ -438,9 +438,15 @@ describe('private catalog and media boundary', () => {
   it('serves the voice model and scopes WASM compilation to its own worker', async () => {
     const env = { ASSETS: { fetch: async () => new Response('asset') } }
     const read = path => handleRequest(request(path), env, NOW)
-    const pack = await read('/assets/field-voice-Abc12345.wasm')
+    const pack = await read('/assets/kitten-runtime-123456789abcdef0.wasm')
     expect(pack.status).toBe(200)
     expect(pack.headers.get('Content-Type')).toBe('application/wasm')
+    for (const name of ['english-123456789abcdef0.onnx', 'max-123456789abcdef0.bin', 'danny-123456789abcdef0.bin', 'serena-123456789abcdef0.bin']) {
+      const binary = await read('/assets/kitten-' + name)
+      expect(binary.status).toBe(200)
+      expect(binary.headers.get('Content-Type')).toBe('application/octet-stream')
+    }
+    expect((await read('/assets/kitten-other-123456789abcdef0.onnx')).status).toBe(404)
     const worker = await read('/assets/field-voice-worker-Abc12345.js')
     expect(worker.headers.get('Content-Security-Policy')).toContain("'wasm-unsafe-eval'")
     expect((await read('/')).headers.get('Content-Security-Policy')).not.toContain('unsafe-eval')

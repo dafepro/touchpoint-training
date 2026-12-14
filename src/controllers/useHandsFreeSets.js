@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createFieldVoice } from '../lib/field-voice.js'
-import { coachCue, coachIntro, countIn } from '../domain/coach-script.js'
+import { COACH_VOICES, getCoachVoice, saveCoachVoice } from '../lib/coach-voices.js'
+import { coachCue, coachIntro, countIn, startCues, upcomingCoachLines } from '../domain/coach-script.js'
 import { COACH_ROUND_SECONDS } from '../domain/session.js'
 
 const visible = () => document.visibilityState === 'visible' && !document.querySelector('dialog[open]')
@@ -27,6 +28,15 @@ export default function useHandsFreeSets(options) {
   const [solo, setSolo] = useState(false)
   const [stage, setStage] = useState(null)
   const [round, setRound] = useState(false)
+  const [selectedVoice, selectVoice] = useState(getCoachVoice)
+
+  function setVoice(id) {
+    if (id === selectedVoice || !COACH_VOICES.some(v => v.id === id)) return
+    cancel()
+    selectVoice(id)
+    saveCoachVoice(id)
+    engine.current?.player.setVoice(id)
+  }
 
   function cancel() {
     const voice = engine.current
@@ -67,6 +77,7 @@ export default function useHandsFreeSets(options) {
     const prepared = launch?.take(onInterrupted)
     if (launch && !prepared) return
     voice.player = prepared?.player ?? createFieldVoice({ onInterrupted })
+    voice.player.setVoice?.(selectedVoice)
     engine.current = voice
     setStatus('loading')
     try {
@@ -82,7 +93,6 @@ export default function useHandsFreeSets(options) {
       if (!canPlay(current) || current.drill?.id !== voice.drillId || current.sessionId !== sessionId ||
           current.row?.id !== initial.row?.id) return release('off')
       voice.armed = true
-      voice.player.prime?.(countIn)
       setHandsFreeSession(sessionId, voice.drillId)
       setStatus('on')
     } catch {
@@ -137,10 +147,19 @@ export default function useHandsFreeSets(options) {
       canPlay(latest.current) && identity(latest.current) === key
     function delay(action, ms) {
       const due = performance.now() + ms
-      voice.timeout = setTimeout(() => {
+      // WebKit's audio clock can fall behind the wall clock under load.
+      // Wait out the missing audio time so consecutive beats never crowd.
+      const audioDue = voice.player.playbackMs() + ms
+      function check() {
         if (!valid() || performance.now() - due > 1000) return cancel()
+        const remaining = audioDue - voice.player.playbackMs()
+        if (remaining > 15) {
+          voice.timeout = setTimeout(check, remaining)
+          return
+        }
         action()
-      }, ms)
+      }
+      voice.timeout = setTimeout(check, ms)
     }
     function beat(index) {
       if (!valid()) return
@@ -160,9 +179,22 @@ export default function useHandsFreeSets(options) {
       } })
     }
     setStage('listen')
+    let beatsReady
     speak(voice, coachIntro(state, { replay, resume }), {
-      onEnd: () => { if (valid()) delay(() => beat(0), 350) }
+      onEnd: () => {
+        const sequence = voice.sequence
+        const start = ok => {
+          if (sequence !== voice.sequence || !valid()) return
+          if (ok === false) return release('error', true)
+          delay(() => beat(0), 350)
+        }
+        if (beatsReady) beatsReady.then(start)
+        else start(true)
+      }
     })
+    // Generate the count while the instructions play. Never start a slow,
+    // uneven countdown or fill gaps with a different voice.
+    beatsReady = voice.player.prime?.(startCues(state))
   }
 
   function replay() {
@@ -253,11 +285,14 @@ export default function useHandsFreeSets(options) {
     if (voice.preparing && entering) cancel()
     const cue = coachCue(last, current)
     speak(voice, cue, { budget: current.seconds > 0 ? current.seconds : Infinity })
+    if ((entering || last?.paused) && !paused)
+      voice.player.prime?.(upcomingCoachLines(current))
   }, [phase, paused, seconds, row?.id, drill?.id, blocked, available, status, finishing, saved,
     options.cooldown?.begun, wholeElapsed])
 
   return {
     status, toggle, cancel, replay, speaking, solo, setSolo, stage, round,
+    voice: selectedVoice, setVoice,
     preparing: stage != null && stage !== 'go',
     resume: () => prepare(engine.current, {
       // A partially worked row may predate the coach. Always explain it

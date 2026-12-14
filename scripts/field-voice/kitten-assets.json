@@ -1,0 +1,7 @@
+{
+  "runtime.wasm": "4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d",
+  "english.onnx": "3a63a18b3f5cb1dbd99d7f53cb60fdb995e23a21e98d21f9f32d378668dab98e",
+  "max.bin": "bc735873cbb9eacd8d32bedf639c2839077470a4dc2e6398f961c39c901249d2",
+  "danny.bin": "4ec3c5860bf04c2e690797fe1b93e8a483c791d9577d6de9fcffb7d17f094da8",
+  "serena.bin": "d4d68aeecbd9d126cd9b426e1f5bdf72cba00b5e6671568c0a7f1f20ce3e488d"
+}

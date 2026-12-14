@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from release_bundle import REQUIRED, audit_files, package, verify, worker_entry, assert_runtime_configuration
+from release_bundle import KITTEN_FILES, REQUIRED, audit_files, package, verify, worker_entry, assert_runtime_configuration
 
 spec = importlib.util.spec_from_file_location('publisher', Path(__file__).with_name('publish-release.py'))
 publisher = importlib.util.module_from_spec(spec)
@@ -56,6 +56,18 @@ class ReleaseTests(unittest.TestCase):
         for name, data in [(pack, b'bad'), (pack, valid + bytes(8*1024*1024)), ('assets/assets/other.wasm', valid)]:
             with self.assertRaises(ValueError):
                 audit_files({**self.files, name: data}, SHA)
+
+    def test_kitten_pack_is_complete_and_pinned(self):
+        self.assertEqual(len(KITTEN_FILES), 5)
+        inputs = {path: path.encode() for path in KITTEN_FILES}
+        model = next(path for path in inputs if path.endswith('.onnx'))
+        with patch.dict(KITTEN_FILES, {key: hashlib.sha256(data).hexdigest() for key, data in inputs.items()}):
+            files = {**self.files, **inputs}
+            self.assertIn(model, audit_files(files, SHA))
+            for bad in [{**files, model: b'corrupted'}, {**files, 'assets/assets/other.bin': b'unknown'},
+                        {key: data for key, data in files.items() if key != model}]:
+                with self.assertRaises(ValueError):
+                    audit_files(bad, SHA)
 
     def test_only_terminal_wrangler_debug_reference_is_removed(self):
         self.assertEqual(worker_entry(b'export default {};\n//# sourceMappingURL=index.js.map\n'), b'export default {};\n')

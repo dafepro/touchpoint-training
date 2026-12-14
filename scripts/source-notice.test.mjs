@@ -8,7 +8,8 @@ test('release notice binds both source links to the exact immutable revision', (
   assert.ok(notice.includes(`/tree/${sha}`))
   assert.ok(notice.includes(`/archive/${sha}.tar.gz`))
   assert.ok(notice.includes('/licenses/AGPL-3.0.txt'))
-  assert.ok(notice.includes('CMU Flite'))
+  for (const credit of ['KittenTTS 2 Nano', 'ONNX Runtime Web', 'phonemizer.js', 'eSpeak NG'])
+    assert.ok(notice.includes(credit))
   assert.ok(Buffer.byteLength(notice) <= 65536, 'coach publication verifier must be able to read the notice')
   let emitted
   sourceNoticePlugin(sha).generateBundle.call({ emitFile(asset) { emitted = asset } })

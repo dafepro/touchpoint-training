@@ -3,6 +3,8 @@
 import { describe, expect, it, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
 import FieldControls from './FieldControls.jsx'
+import AudioCoach, { CoachLead } from './AudioCoach.jsx'
+import { getCoachVoice, saveCoachVoice } from '../lib/coach-voices.js'
 import { fieldCue } from '../domain/field-cues.js'
 const state = { phase: 'working', paused: false, visible: true, countdown: true, seconds: 4, identity: 'set1' }
 afterEach(() => {
@@ -136,6 +138,51 @@ describe('browser resource cleanup', () => {
 })
 
 describe('hands-free field settings', () => {
+  it.each(['off', 'on'])('selects a voice silently with coach %s', status => {
+    const blocked = vi.fn(() => { throw new Error('No audio or downloads during setup') })
+    vi.stubGlobal('AudioContext', blocked)
+    vi.stubGlobal('speechSynthesis', { speak: blocked })
+    vi.stubGlobal('fetch', blocked)
+    const coach = { status, voice: 'max', setVoice: vi.fn(), replay: blocked, toggle: blocked }
+    const props = { ...state, active: true, spoken: status === 'on', onLarge: vi.fn() }
+    const view = render(<FieldControls {...props} coach={coach} />)
+    expect(screen.queryByRole('radio')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Field settings' }))
+    expect(screen.getByRole('group', { name: 'Coach voice' }).textContent)
+      .toContain(status === 'on' ? 'Changes on next cue' : 'MB on first use')
+    expect(screen.getByRole('radio', { name: 'Max' }).checked).toBe(true)
+    fireEvent.click(screen.getByRole('radio', { name: 'Danny' }))
+    expect(coach.setVoice).toHaveBeenCalledWith('danny')
+    view.rerender(<FieldControls {...props} coach={{ ...coach, voice: 'danny' }} />)
+    expect(screen.getByRole('radio', { name: 'Danny' }).checked).toBe(true)
+    expect(screen.getByRole('radio', { name: 'Max' }).checked).toBe(false)
+    fireEvent.click(screen.getByRole('radio', { name: 'Serena' }))
+    expect(coach.setVoice).toHaveBeenLastCalledWith('serena')
+    expect(blocked).not.toHaveBeenCalled()
+  })
+  it('defaults to Max and never persists an unknown voice', () => {
+    let value = 'old-voice'
+    vi.stubGlobal('localStorage', { getItem: () => value, setItem: (_, id) => { value = id } })
+    expect(getCoachVoice()).toBe('max')
+    expect(saveCoachVoice('serena')).toBe(true)
+    expect(saveCoachVoice('bad-id')).toBe(false)
+    expect(getCoachVoice()).toBe('serena')
+  })
+  it('tolerates a phone that blocks storage', () => {
+    const blocked = () => { throw new Error('Storage disabled') }
+    vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked })
+    expect(getCoachVoice()).toBe('max')
+    expect(saveCoachVoice('danny')).toBe(false)
+  })
+  it('names the loading voice, keeps the full target visible and allows cancellation', () => {
+    const coach = { status: 'loading', voice: 'serena', toggle: vi.fn() }
+    render(<><AudioCoach coach={coach} timed /><CoachLead coach={coach} seconds={30} /></>)
+    expect(screen.getByText('Loading Serena…')).toBeTruthy()
+    expect(screen.getByText('Wait for Go')).toBeTruthy()
+    expect(screen.getByText('0:30')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(coach.toggle).toHaveBeenCalledOnce()
+  })
   it('shares one wake lock with the manual preference and releases it on exit', async () => {
     const lock = { release: vi.fn().mockResolvedValue(), addEventListener: vi.fn() }
     const request = vi.fn().mockResolvedValue(lock)
@@ -147,7 +194,10 @@ describe('hands-free field settings', () => {
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Screen kept awake'))
     view.rerender(<FieldControls {...props} spoken />)
     expect(request).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('button', { name: 'Keep screen awake' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Audible cues' })).toBeNull()
     view.rerender(<FieldControls {...props} spoken={false} />)
+    expect(screen.getByRole('button', { name: 'Keep screen awake' }).getAttribute('aria-pressed')).toBe('true')
     expect(lock.release).not.toHaveBeenCalled()
     view.unmount()
     expect(lock.release).toHaveBeenCalledOnce()

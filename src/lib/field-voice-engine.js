@@ -1,87 +1,71 @@
-import voiceUrl from './voice/field-voice.wasm?url'
-import { createNeuralCoach } from './voice/neural-coach.js'
-import { fetchVoicePack } from './voice-pack-cache.js'
+import { loadVoicePack } from './voice-pack-cache.js'
 
-// Only explicit opt-in loads the dictionary. An unrecognized instruction, a
-// failed MP3 decode or a missing pack can use the local synthesizer instead.
-export async function createVoiceEngine(context) {
-  let closed = false
-  let fallback
-  const neural = await createNeuralCoach(context).catch(() => null)
-  const local = () => fallback ??= createFliteEngine()
-  if (!neural) await local()
-
-  async function synthesize(text) {
-    if (closed) throw new Error('Voice unavailable')
-    const clip = await neural?.(text).catch(() => null)
-    if (closed) throw new Error('Voice unavailable')
-    const speech = clip || await local().then(engine => engine.synthesize(text))
-    const source = clip ? 'neural' : 'flite'
-    // Keep attribution attached through gain adjustment and Web Audio copies.
-    Object.defineProperty(speech.samples, 'coachPhrase', { value: { text, source } })
-    return { ...speech, source }
-  }
-
-  function dispose() {
-    if (closed) return
-    closed = true
-    fallback?.then(engine => engine.dispose(), () => {})
-  }
-
-  return { synthesize, dispose }
-}
-
-function createFliteEngine() {
+// A single inference at a time keeps peak memory bounded and leaves the main
+// thread free for touches, timers and playback. Upcoming lines yield to speech
+// the user needs now. No clips or player input go into persistent storage.
+export async function createVoiceEngine(signal) {
+  const files = await loadVoicePack(signal)
+  signal?.throwIfAborted()
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./field-voice-worker.js', import.meta.url), { type: 'module' })
-    const pending = new Map()
-    let nextId = 0
-    let closed = false
-
+    let closed = false, nextId = 0, current, timeout
+    const queue = []
     function dispose() {
       if (closed) return
       closed = true
+      signal?.removeEventListener('abort', dispose)
       clearTimeout(timeout)
       worker.terminate()
       const error = new Error('Voice unavailable')
       reject(error)
-      for (const request of pending.values()) request.reject(error)
-      pending.clear()
+      current?.reject(error)
+      for (const item of queue.splice(0)) item.reject(error)
+      current = null
     }
-
-    // A suspended browser can drop a worker without delivering an error.
-    // Bound the lifetime even if the host has already abandoned setup.
-    const timeout = setTimeout(dispose, 30000)
-    worker.onerror = dispose
-    worker.onmessageerror = dispose
+    function next() {
+      if (closed || current || !queue.length) return
+      current = queue.shift()
+      const { id, text, voice } = current
+      timeout = setTimeout(dispose, 45000)
+      try { worker.postMessage({ id, text, voice }) } catch { dispose() }
+    }
+    function synthesize(text, voice, upcoming = false) {
+      if (closed) return Promise.reject(new Error('Voice unavailable'))
+      return new Promise((resolve, reject) => {
+        const task = { id: ++nextId, text, voice, resolve, reject }
+        if (upcoming) queue.push(task)
+        else queue.unshift(task)
+        next()
+      })
+    }
+    function prioritize(text, voice) {
+      const pos = queue.findIndex(item => item.text === text && item.voice === voice)
+      if (pos > 0) queue.unshift(queue.splice(pos, 1)[0])
+    }
+    function clearQueue() {
+      for (const item of queue.splice(0)) item.reject(new Error('Cue cancelled'))
+    }
+    worker.onerror = worker.onmessageerror = dispose
     worker.onmessage = ({ data }) => {
+      if (closed) return
       if (data.failed) return dispose()
       if (data.ready) {
         clearTimeout(timeout)
-        resolve({ synthesize, dispose })
-        return
+        return resolve({ synthesize, prioritize, clearQueue, dispose })
       }
-      const request = pending.get(data.id)
-      if (!request) return
-      pending.delete(data.id)
-      if (data.error) request.reject(new Error('Unable to speak this cue'))
-      else request.resolve({ samples: data.samples, sampleRate: data.sampleRate })
+      if (!current || data.id !== current.id) return dispose()
+      clearTimeout(timeout)
+      const { text, voice, resolve: complete, reject: fail } = current
+      current = null
+      if (data.error || !data.samples?.length) fail(new Error('Unable to speak this cue'))
+      else {
+        Object.defineProperty(data.samples, 'coachPhrase', { value: { text, source: 'kitten', voice } })
+        complete({ samples: data.samples, sampleRate: data.sampleRate, source: 'kitten', voice })
+      }
+      next()
     }
-
-    // Window Cache Storage remains available across reloads on mobile WebKit.
-    // Transfer ownership to the worker; only the worker may compile the model.
-    fetchVoicePack(voiceUrl).then(response => response.arrayBuffer()).then(binary => {
-      if (!closed) worker.postMessage({ binary }, [binary])
-    }).catch(dispose)
-
-    function synthesize(text) {
-      if (closed) return Promise.reject(new Error('Voice unavailable'))
-      return new Promise((resolve, reject) => {
-        const id = ++nextId
-        pending.set(id, { resolve, reject })
-        try { worker.postMessage({ id, text }) }
-        catch { dispose() }
-      })
-    }
+    timeout = setTimeout(dispose, 30000)
+    signal?.addEventListener('abort', dispose, { once: true })
+    try { worker.postMessage({ files }, Object.values(files)) } catch { dispose() }
   })
 }
