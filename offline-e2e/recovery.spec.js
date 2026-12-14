@@ -11,6 +11,7 @@ const test = base.extend({
   site: async ({}, use) => {
     let available = true,
       current = catalog,
+      voiceUnavailable = false,
       rolledBack = false
     const requestedPaths = []
     const server = createServer(async (request, response) => {
@@ -22,6 +23,11 @@ const test = base.extend({
       }
       const path = new URL(request.url, 'http://localhost').pathname
       requestedPaths.push(path)
+      if (voiceUnavailable && (path.includes('/neural-phrases-') || path.endsWith('.wasm'))) {
+        response.writeHead(503)
+        response.end()
+        return
+      }
       if (rolledBack && path === '/sw.js') {
         response.writeHead(404)
         response.end()
@@ -74,6 +80,7 @@ const test = base.extend({
       url: `http://127.0.0.1:${server.address().port}`,
       requestedPaths,
       setCatalog: catalog => { current = catalog },
+      setVoiceUnavailable: unavailable => { voiceUnavailable = unavailable },
       disconnect: () => {
         available = false
       },
@@ -92,26 +99,54 @@ const test = base.extend({
   }
 })
 
-test('the voice downloads on demand and speaks in a new page after the server disconnects', async ({
+async function voicePractice(source) {
+  const sample = structuredClone(catalog)
+  const opening = sample.assignments[0].drills[0]
+  if (source === 'neural') {
+    const additions = JSON.parse(await readFile(resolve(dist, 'practice-additions.json'), 'utf8'))
+    const taps = additions.practices.flatMap(p => p.assignment.drills).find(d => d.title === 'Toe Taps')
+    Object.assign(opening, { ...taps, id: opening.id, media: opening.media })
+  } else Object.assign(opening, { mode: 'time', durationSec: 60, restSec: 0 })
+  return sample
+}
+
+test('retrying both interrupted voice downloads restores neural playback without a refresh', async ({ page, site }) => {
+  site.setCatalog(await voicePractice('neural'))
+  await observePlayback(page)
+  await page.goto(site.url)
+  await page.getByRole('button', { name: 'Start practice', exact: true }).click()
+  const voice = page.getByRole('button', { name: 'Audio coach', exact: true })
+  site.setVoiceUnavailable(true)
+  await voice.click()
+  await expect(voice).toContainText(/retry/i)
+  site.setVoiceUnavailable(false)
+  await voice.click()
+  await expect.poll(() => page.evaluate(() => window.fieldVoiceBuffers.find(c => c.rms > 0.002)?.source)).toBe('neural')
+  expect(site.requestedPaths.filter(path => path.includes('/neural-phrases-'))).toHaveLength(2)
+  expect(site.requestedPaths.filter(path => path.endsWith('.wasm'))).toHaveLength(1)
+})
+
+for (const source of ['neural', 'flite']) test(`${source} downloads on demand and speaks after an offline reload`, async ({
   page, context, browserName, site
 }) => {
-  const sample = structuredClone(catalog)
-  Object.assign(sample.assignments[0].drills[0], { mode: 'time', durationSec: 60, restSec: 0 })
-  site.setCatalog(sample)
+  site.setCatalog(await voicePractice(source))
   await observePlayback(page)
   const button = name => page.getByRole('button', { name, exact: true })
   const voice = button('Audio coach')
-  const voiceRequests = () => site.requestedPaths.filter(path => path.endsWith('.wasm'))
-  const audible = () => page.evaluate(() => window.fieldVoiceBuffers.some(clip => clip.rms > 0.002))
+  const phraseRequests = () => site.requestedPaths.filter(path => path.includes('/neural-phrases-'))
+  const fallbackRequests = () => site.requestedPaths.filter(path => path.endsWith('.wasm'))
+  const audible = () => page.evaluate(() => window.fieldVoiceBuffers.find(clip => clip.rms > 0.002)?.source)
   await page.goto(site.url)
   await page.evaluate(() => navigator.serviceWorker.ready)
   await button('Start practice').click()
   await expect(voice).toHaveAttribute('aria-pressed', 'false')
-  expect(voiceRequests()).toHaveLength(0)
+  expect(phraseRequests()).toHaveLength(0)
+  expect(fallbackRequests()).toHaveLength(0)
   await voice.click()
   await expect(voice).toHaveAttribute('aria-pressed', 'true')
-  await expect.poll(audible).toBe(true)
-  expect(voiceRequests()).toHaveLength(1)
+  await expect.poll(audible).toBe(source)
+  expect(phraseRequests()).toHaveLength(1)
+  expect(fallbackRequests()).toHaveLength(source === 'neural' ? 0 : 1)
   await button('Back to practice, keeping your progress').click()
   await expect(button('Continue practice')).toBeVisible()
 
@@ -120,10 +155,10 @@ test('the voice downloads on demand and speaks in a new page after the server di
   await page.reload()
   await button('Continue practice').click()
   await expect(voice).toHaveAttribute('aria-pressed', 'false')
-  expect(await audible()).toBe(false)
+  expect(await audible()).toBeUndefined()
   await voice.click()
   await expect(voice).toHaveAttribute('aria-pressed', 'true')
-  await expect.poll(audible).toBe(true)
+  await expect.poll(audible).toBe(source)
 })
 
 test('production shell reloads offline with saved work and reconnects without replacing that work', async ({

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Dialog from './Dialog.jsx'
-import AudioCoach from './AudioCoach.jsx'
+import { COACH_ROUND_SECONDS } from '../domain/session.js'
+import AudioCoach, { CoachLead } from './AudioCoach.jsx'
 import '../styles/field-mode.css'
 import Icon from './Icon.jsx'
 import PlayPauseIcon from './PlayPauseIcon.jsx'
@@ -76,6 +77,10 @@ export default function PracticeActionDock({
     complete = phase === 'complete'
   const row = sets[currentSetIndex]
   const paused = ready ? row?.status === 'stopped' : rest ? restPaused : free && practicePaused
+  const guided = handsFree?.status === 'on'
+  const loading = handsFree?.status === 'loading' && (ready || working) && (free || drill?.mode === 'time')
+  const preparing = loading || (guided && handsFree.preparing)
+  const round = free && (handsFree?.round || (loading && practiceSeconds < COACH_ROUND_SECONDS)) && !rest
   const recordingReps = working && drill?.mode === 'reps'
   const checkTime = review && !observedExpiry
   const counting = recordingReps || checkTime
@@ -84,7 +89,8 @@ export default function PracticeActionDock({
   const validCount = actualValue != null && String(actualValue).trim() !== '' && Number.isInteger(count) &&
     count >= 0 && count <= countLimit
   const canStart = ready && !watch
-  const playAction = canStart
+  const guidedResume = guided && !rest && (canStart || (free && practicePaused))
+  const playAction = guidedResume ? handsFree.resume : canStart
     ? onPrimary
     : rest
       ? restPaused
@@ -95,7 +101,7 @@ export default function PracticeActionDock({
         : working && drill?.mode === 'time'
           ? onStop
           : null
-  const playLabel = canStart
+  const playLabel = guidedResume ? (free ? 'Resume drill timer' : 'Resume set') : canStart
     ? paused
       ? free
         ? 'Resume drill'
@@ -129,14 +135,15 @@ export default function PracticeActionDock({
   const logUnit = recordingReps ? (logValue === 1 ? 'rep' : 'reps') : 'sec'
   const missingAmount = counting && !validCount
   const logAmount = missingAmount ? (recordingReps ? 'Log reps' : 'Log seconds') : `Log ${logValue} ${logUnit}`
-  const normalForwardLabel = complete
+  const normalForwardLabel = guided && rest ? 'Skip rest' : complete
     ? finishLabel
     : rest
       ? primaryLabel || 'End rest'
       : watch
           ? 'Mark reviewed'
           : workForwardLabel
-  const nextLabel = recording ? (missingAmount ? logAmount : `${logAmount} & ${afterLog}`) : normalForwardLabel
+  const repDone = guided && recordingReps && !missingAmount
+  const nextLabel = repDone ? `Done · ${logValue} ${logUnit}` : recording ? (missingAmount ? logAmount : `${logAmount} & ${afterLog}`) : normalForwardLabel
   const forwardAction = recordPausedTime ? onRecordStopped : onPrimary
   const nextEnabled = (!canStart || recordPausedTime) && !!forwardAction && !disabled && !missingAmount
   const requestForward = async () => {
@@ -157,15 +164,17 @@ export default function PracticeActionDock({
   }, [row?.id])
   const stoppedTime = recordPausedTime ? formatClock(Math.floor(row.actual || 0)) : null
   const clockProgress = totalSeconds > 0 && (rest || working) ? remainingSeconds / totalSeconds : 0
-  const seconds = rest
+  const seconds = round ? Math.max(0, COACH_ROUND_SECONDS - Math.floor(practiceSeconds)) : rest
     ? Math.ceil(remainingSeconds)
     : free
       ? Math.floor(practiceSeconds)
       : working
         ? Math.ceil(remainingSeconds)
         : Math.max(0, (drill?.durationSec || 0) - (row?.actual || 0))
-  const preparing = handsFree?.leadIn != null && ready
-  const caption = complete
+  const auto = (guided || loading) && !review && !rest && !watch && !recordingReps &&
+    (preparing || complete || (free ? round && !paused : !recordPausedTime || !row.actual))
+  const showGo = handsFree?.stage === 'go' && working
+  const caption = showGo ? 'Go!' : guided && recordingReps ? 'Count your reps' : round ? (practicePaused ? 'Time left · paused' : 'Time left') : complete
     ? (standaloneDrill ? 'Drill recorded' : 'Practice recorded')
     : rest
       ? restPaused
@@ -186,7 +195,7 @@ export default function PracticeActionDock({
               : paused
                 ? 'Time left · paused'
                 : 'Time left'
-  const context = complete
+  const context = loading ? 'Timer stopped' : preparing ? `Set ${row?.setNumber || 1} · Starts on Go` : complete
     ? 'Ready to save'
     : free || watch
       ? (standaloneDrill ? (watch ? 'Video review' : 'Self-paced') : `Drill ${drillIndex + 1} / ${drillCount}`)
@@ -204,8 +213,9 @@ export default function PracticeActionDock({
       data-field={fieldMode || undefined}
       data-athletic={(!watch && !rest && !complete) || undefined}
       data-phase={phase}
+      data-coach-stage={handsFree?.stage || undefined}
       data-reps={recordingReps || undefined}
-      data-recording={recording || undefined}
+      data-recording={(!auto && recording) || undefined}
       aria-label={standaloneDrill ? 'Drill controls' : 'Practice controls'}
     >
       {fieldMode && (
@@ -230,11 +240,12 @@ export default function PracticeActionDock({
           <button type="button" onClick={onStandardDisplay}>Standard display</button>
         </div>
       )}
+      {preparing ? <CoachLead coach={handsFree} seconds={seconds} /> : (
       <div className="qt-control-top">
         <div className="qt-control-readout">
           <div className="qt-readout-heading">
             <p className="qt-control-caption" key={`${phase}-${paused}`}>
-              {preparing ? 'Starts in' : fieldMode ? caption.replace(/ · (paused|ready)$/, '').replace('Rest paused', 'Rest time left') : caption}
+              {fieldMode ? caption.replace(/ · (paused|ready)$/, '').replace('Rest paused', 'Rest time left') : caption}
             </p>
             {!watch && !rest && !complete && !review && previousActual != null && (
               <small className="qt-last-practice">{standaloneDrill ? 'Last time' : 'Last practice'} · {drill.mode === 'reps'
@@ -289,9 +300,9 @@ export default function PracticeActionDock({
               ) : (
                 <strong
                   role={observedExpiry && review ? undefined : 'timer'}
-                  aria-label={preparing ? 'Time until next drill' : observedExpiry && review ? undefined : rest ? 'Rest time remaining' : free ? 'Time practiced' : 'Work time remaining'}
+                  aria-label={observedExpiry && review ? undefined : rest ? 'Rest time remaining' : free && !round ? 'Time practiced' : 'Work time remaining'}
                 >
-                  {formatClock(preparing ? handsFree.leadIn : observedExpiry && review ? setSeconds : seconds)}
+                  {formatClock(observedExpiry && review ? setSeconds : seconds)}
                 </strong>
               )}
             </div>
@@ -303,14 +314,14 @@ export default function PracticeActionDock({
             type="button"
             aria-label={playLabel}
             onClick={playAction}
-            disabled={!playAction || (canStart && disabled)}
+            disabled={!playAction || (canStart && disabled) || handsFree?.status === 'loading'}
           >
             <PlayPauseIcon playing={!!playAction && !canStart && !paused} />
             <span>{canStart ? playLabel : paused ? 'Resume' : 'Pause'}</span>
           </button>
         )}
-      </div>
-      <div className="qt-control-row">
+      </div>)}
+      <div className="qt-control-row" data-automatic={auto || undefined}>
         <button
           className="qt-control-edge qt-control-quit"
           type="button"
@@ -330,7 +341,7 @@ export default function PracticeActionDock({
           ) : <strong key={`${phase}-${currentSetIndex}`}>{context}</strong>}
           {row?.side && <small>{row.side === 'left' ? 'Left foot' : 'Right foot'}</small>}
         </div>
-        <button
+        {!auto && <button
           className="qt-control-edge qt-control-next"
           type="button"
           onClick={requestForward}
@@ -339,10 +350,10 @@ export default function PracticeActionDock({
           data-partial={partialTime || undefined}
         >
           <Icon name={recording ? 'check' : 'forward'} size={20} />
-          {recording ? (
+          {recording && !repDone ? (
             <span className="qt-log-label"><b>{logAmount}</b>{!missingAmount && <> <small>&amp; {afterLog}</small></>}</span>
           ) : <span>{nextLabel}</span>}
-        </button>
+        </button>}
       </div>
       <AudioCoach coach={handsFree} timed={drill?.mode === 'time' && !complete && !review} />
       {(rest || checkTime || onUndo) && (

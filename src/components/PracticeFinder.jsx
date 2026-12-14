@@ -1,7 +1,18 @@
 import Icon from './Icon.jsx'
 
-export function HomePracticeActions({ children, alternative }) {
-  return alternative ? <div className="pb-home-start-options">{children}{alternative}</div> : children
+export function HomePracticeActions({ children, alternative, onStartAudio, disabled }) {
+  if (!alternative && !onStartAudio) return children
+  return (
+    <div className="pb-home-start-options" data-coached={onStartAudio ? (alternative ? 'home' : 'single') : undefined}>
+      {children}
+      {alternative}
+      {onStartAudio && (
+        <button type="button" className="pb-audio-start" onClick={onStartAudio} disabled={disabled}>
+          <Icon name="volume" size={17} /> Start with audio
+        </button>
+      )}
+    </div>
+  )
 }
 
 export default function PracticeFinder({ onMix, onBrowse, disabled }) {

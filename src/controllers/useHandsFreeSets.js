@@ -1,30 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import { createFieldVoice } from '../lib/field-voice.js'
-import { coachCue } from '../domain/coach-script.js'
+import { coachCue, coachIntro, countIn } from '../domain/coach-script.js'
+import { COACH_ROUND_SECONDS } from '../domain/session.js'
 
 const visible = () => document.visibilityState === 'visible' && !document.querySelector('dialog[open]')
-const setupSeconds = 15
+const canPlay = state => state.available && !state.blocked && !state.finishing && visible()
+const identity = state => [state.sessionId, state.phase, state.row?.id, state.drill?.id].join(':')
+const interval = state => state.warmup || state.cooldown
+const openRound = state => interval(state) ? interval(state).durationSec == null : state.row?.mode === 'practice'
+const elapsed = state => interval(state)?.elapsedSec ??
+  (state.row?.mode === 'time' ? state.row.actual : state.practiceSeconds) ?? 0
+const running = state => !state.paused && (
+  state.phase === 'warmup' || (state.phase === 'cooldown' && state.cooldown?.begun) ||
+  (state.phase === 'working' && state.row?.mode !== 'reps')
+)
 
-// A new timer can start only after an observed finish or rest. A selection,
-// interruption, unfinished set or resumed session always waits for a tap.
-function canLeadIn(previous, current) {
-  if (!previous || previous.paused || previous.blocked || current.blocked ||
-      current.phase !== 'ready' || current.row?.mode !== 'time' || current.row.status !== 'pending') return false
-  if (previous.phase === 'rest')
-    return previous.row?.id === current.row.id && previous.seconds <= 2
-  return previous.phase === 'working' && previous.row?.mode === 'time' &&
-    previous.seconds <= 2 && previous.drill.id !== current.drill.id &&
-    current.completedCount === previous.completedCount + 1
-}
-
-function speechBudget(current) {
-  const seconds = current.seconds
-  if (current.paused || seconds == null || seconds <= 0) return Infinity
-  // A short opening must yield to the first countdown tick. Spoken numbers
-  // get their own one-second budget from the cue planner.
-  return seconds > 3 ? seconds - 3 : 0.9
-}
-
+// A briefing and the three beats are outside the work clock. An actual Web
+// Audio start, never a deadline guessed from the text, authorizes Go.
 export default function useHandsFreeSets(options) {
   const latest = useRef(options)
   latest.current = options
@@ -32,18 +24,20 @@ export default function useHandsFreeSets(options) {
   const previous = useRef(null)
   const [status, setStatus] = useState('off')
   const [speaking, setSpeaking] = useState(false)
-  const [autoAdvance, setAutoAdvance] = useState(false)
   const [solo, setSolo] = useState(false)
-  const [leadIn, setLeadIn] = useState(null)
+  const [stage, setStage] = useState(null)
+  const [round, setRound] = useState(false)
 
   function cancel() {
     const voice = engine.current
     if (!voice) return
+    clearTimeout(voice.timeout)
+    voice.sequence++
     voice.player.cancel()
     voice.busy = false
-    voice.preparing = null
+    voice.preparing = false
     setSpeaking(false)
-    setLeadIn(null)
+    setStage(null)
   }
 
   function release(nextStatus, interrupt = false) {
@@ -53,141 +47,222 @@ export default function useHandsFreeSets(options) {
     engine.current = null
     previous.current = null
     if (voice.armed) {
-      voice.setHandsFreeSession(null)
       if (interrupt) voice.interrupt?.()
+      voice.setHandsFreeSession(null)
     }
     voice.player.dispose()
-    setAutoAdvance(false)
+    setRound(false)
     setStatus(nextStatus)
   }
 
-  async function toggle() {
-    if (engine.current) return release('off')
-    if (!latest.current.available || !visible()) return
-    const { interrupt, setHandsFreeSession, drill } = latest.current
-    const handle = { drillId: drill?.id, armed: false, interrupt, setHandsFreeSession }
-    handle.player = createFieldVoice({ onInterrupted: () => {
-      if (engine.current === handle) release('interrupted', true)
-    } })
-    engine.current = handle
+  async function enable(launch) {
+    if (engine.current) return
+    const initial = latest.current
+    if (!canPlay(initial)) return
+    const { interrupt, setHandsFreeSession, drill, sessionId } = initial
+    const voice = { drillId: drill?.id, armed: false, interrupt, setHandsFreeSession, sequence: 0 }
+    const onInterrupted = () => {
+      if (engine.current === voice) release('interrupted', true)
+    }
+    const prepared = launch?.take(onInterrupted)
+    if (launch && !prepared) return
+    voice.player = prepared?.player ?? createFieldVoice({ onInterrupted })
+    engine.current = voice
     setStatus('loading')
     try {
-      await handle.player.enable()
-      if (engine.current !== handle) return
+      // Unlock audio in the gesture, and stop a live clock immediately. Slow
+      // phones must not spend the first set downloading or decoding speech.
+      const ready = prepared?.ready ?? voice.player.enable()
+      const stopClock = running(initial)
+      voice.opening = stopClock || (prepared && initial.phase === 'warmup')
+      const [loaded] = await Promise.all([ready, stopClock && interrupt?.({ enabling: true })])
+      if (loaded === false) throw new Error('Voice unavailable')
+      if (engine.current !== voice) return
       const current = latest.current
-      if (!current.available || current.drill?.id !== handle.drillId || current.blocked || !visible()) {
-        release('off')
-        return
-      }
-      handle.armed = true
-      current.setHandsFreeSession(current.sessionId, handle.drillId)
+      if (!canPlay(current) || current.drill?.id !== voice.drillId || current.sessionId !== sessionId ||
+          current.row?.id !== initial.row?.id) return release('off')
+      voice.armed = true
+      voice.player.prime?.(countIn)
+      setHandsFreeSession(sessionId, voice.drillId)
       setStatus('on')
     } catch {
-      if (engine.current === handle) release('error')
+      if (engine.current === voice) release('error')
     }
   }
 
-  function speak(handle, current, cue) {
-    if (!cue || (cue.optional && handle.busy)) return
-    handle.busy = true
+  function toggle() {
+    if (engine.current) return release('off')
+    return enable()
+  }
+
+  function speak(voice, cue, { onPlay, onEnd, budget } = {}) {
+    if (!cue || (cue.optional && voice.busy)) return
+    const token = ++voice.sequence
+    const active = () => engine.current === voice && token === voice.sequence
+    voice.busy = true
     setSpeaking(true)
     const ended = () => {
-      if (engine.current !== handle) return
-      handle.busy = false
+      if (!active()) return
+      voice.busy = false
       setSpeaking(false)
-      if (current.saved) release('off')
+      onEnd?.()
     }
-    void handle.player.speak(cue.text, ended, {
-      sound: cue.sound,
-      shortText: cue.shortText,
-      maxSeconds: cue.maxSeconds ?? speechBudget(current),
-      solo
+    void voice.player.speak(cue.text, ended, {
+      sound: cue.sound, shortText: cue.shortText, maxSeconds: budget, solo,
+      onPlay: () => { if (active()) onPlay?.() }
     }).catch(() => {
-      if (engine.current === handle) release('interrupted', true)
+      if (active()) release('error', true)
+    })
+  }
+
+  function advance(voice, roundComplete = false) {
+    const current = latest.current
+    const key = identity(current)
+    if (engine.current !== voice || !canPlay(current) || voice.advancing === key) return
+    voice.advancing = key
+    Promise.resolve(current.advance?.({ roundComplete })).then(ok => {
+      if (voice.advancing === key) voice.advancing = null
+      if (ok === false && engine.current === voice && identity(latest.current) === identity(current))
+        release('interrupted', true)
+    }).catch(() => { if (engine.current === voice) release('interrupted', true) })
+  }
+
+  function prepare(voice, { replay = false, resume = false } = {}) {
+    const state = latest.current
+    if (!voice?.armed || !canPlay(state) || voice.advancing === identity(state)) return
+    cancel()
+    const key = identity(state)
+    voice.preparing = true
+    const valid = () => engine.current === voice && voice.preparing &&
+      canPlay(latest.current) && identity(latest.current) === key
+    function delay(action, ms) {
+      const due = performance.now() + ms
+      voice.timeout = setTimeout(() => {
+        if (!valid() || performance.now() - due > 1000) return cancel()
+        action()
+      }, ms)
+    }
+    function beat(index) {
+      if (!valid()) return
+      const go = index === countIn.length - 1
+      speak(voice, { text: countIn[index] }, { onPlay: () => {
+        if (!valid()) return cancel()
+        if (!go) {
+          setStage(3 - index)
+          delay(() => beat(index + 1), 1000)
+          return
+        }
+        voice.preparing = false
+        voice.started = key
+        setStage('go')
+        advance(voice)
+        voice.timeout = setTimeout(() => setStage(null), 850)
+      } })
+    }
+    setStage('listen')
+    speak(voice, coachIntro(state, { replay, resume }), {
+      onEnd: () => { if (valid()) delay(() => beat(0), 350) }
     })
   }
 
   function replay() {
-    if (engine.current?.preparing) return
+    const voice = engine.current
     const current = latest.current
-    if (!engine.current?.armed || current.blocked || !visible()) return
-    speak(engine.current, current, coachCue(previous.current, current, { replay: true }))
+    if (!voice?.armed || !canPlay(current) || voice.advancing) return
+    if (voice.preparing) return prepare(voice, { replay: true })
+    if (running(current)) {
+      // Repeat is a real break. The same remaining seconds resume on Go.
+      cancel()
+      voice.replay = true
+      void current.interrupt?.()
+      return
+    }
+    speak(voice, coachCue(previous.current, current, { replay: true }))
   }
 
   useEffect(() => {
+    let mounted = true
+    if (options.audioLaunch) queueMicrotask(() => {
+      if (mounted) void enable(options.audioLaunch)
+    })
     const hide = () => release('off', true)
     const visibility = () => { if (document.visibilityState !== 'visible') hide() }
     window.addEventListener('pagehide', hide)
     document.addEventListener('visibilitychange', visibility)
     return () => {
+      mounted = false
       window.removeEventListener('pagehide', hide)
       document.removeEventListener('visibilitychange', visibility)
       release('off', true)
     }
   }, [options.sessionId])
 
-  const { phase, paused, seconds, row, drill, blocked, available, saved, finishing, practiceSeconds } = options
+  const { phase, paused, seconds, row, drill, blocked, available, saved, finishing } = options
+  const wholeElapsed = Math.floor(elapsed(options))
   useEffect(() => {
-    const handle = engine.current
-    if (!handle) return
+    const voice = engine.current
+    if (!voice) return
     if (finishing) return cancel()
     if (!available && !saved) return release('off', true)
-    if (!handle.armed || status !== 'on') return
-    if (handle.drillId !== drill?.id && !saved) {
-      handle.drillId = drill?.id
-      handle.setHandsFreeSession(options.sessionId, handle.drillId)
+    if (!voice.armed || status !== 'on') return
+    if (voice.drillId !== drill?.id && !saved) {
+      voice.drillId = drill?.id
+      voice.setHandsFreeSession(options.sessionId, voice.drillId)
     }
-
     const last = previous.current
     const current = { ...latest.current, blocked: blocked || !visible() }
-    if (autoAdvance && canLeadIn(last, current)) {
-      handle.preparing = row.id
-      setLeadIn(setupSeconds)
+    const entering = !last || identity(last) !== identity(current)
+    if (entering) {
+      voice.round = openRound(current) && !['rest', 'complete'].includes(phase) && wholeElapsed < COACH_ROUND_SECONDS
+      setRound(voice.round)
     }
-    if (handle.preparing && (phase !== 'ready' || handle.preparing !== row?.id || current.blocked)) cancel()
-    if (handle.preparing) {
-      current.autoStart = true
-      current.seconds = leadIn ?? setupSeconds
+    if (voice.round) {
+      current.seconds = Math.max(0, COACH_ROUND_SECONDS - wholeElapsed)
+      current.totalSeconds = COACH_ROUND_SECONDS
     }
     previous.current = current
-    if (current.blocked || (paused && last)) {
-      // Re-rendering a paused screen must not interrupt explicit replay.
-      if (current.blocked || !last?.paused) cancel()
+    if (saved) {
+      if (current.completedCount !== current.totalCount || current.saveError) return release('off')
+      return speak(voice, coachCue(last, current), { onEnd: () => release('off') })
+    }
+    if (current.blocked) return cancel()
+    if (phase === 'complete' || (running(current) && current.seconds === 0 && (voice.round || interval(current)))) {
+      cancel()
+      return advance(voice, voice.round)
+    }
+    if (voice.opening || voice.replay) {
+      if (running(current)) return // wait for the pause transaction to render
+      const replay = !!voice.replay
+      voice.opening = voice.replay = false
+      if (phase === 'ready' || paused) return prepare(voice, { replay })
+    }
+    if (paused) {
+      if (!last?.paused || entering) cancel()
       return
     }
-    if (saved && (current.completedCount !== current.totalCount || current.saveError)) return release('off')
-    speak(handle, current, coachCue(last, current))
+    if (phase === 'ready' && entering) {
+      // Explicitly pausing, undoing or closing a help sheet never authorizes
+      // a fresh clock. A completed row, rest or warm-up does.
+      const handoff = !last || ['rest', 'warmup'].includes(last.phase) ||
+        current.completedCount > last.completedCount || last.drill?.id !== drill?.id
+      if (!handoff) return cancel()
+      if (row?.mode === 'reps') return advance(voice)
+      if (row?.mode !== 'watch') return prepare(voice)
+    }
+    if (phase === 'cooldown' && entering && !current.cooldown?.begun) return prepare(voice)
+    if (voice.preparing && entering) cancel()
+    const cue = coachCue(last, current)
+    speak(voice, cue, { budget: current.seconds > 0 ? current.seconds : Infinity })
   }, [phase, paused, seconds, row?.id, drill?.id, blocked, available, status, finishing, saved,
-    options.cooldown?.begun, Math.floor(practiceSeconds || 0), autoAdvance, leadIn])
+    options.cooldown?.begun, wholeElapsed])
 
-  useEffect(() => {
-    if (status === 'on') engine.current?.player.prime?.(['Three.', 'Two.', 'One.'])
-  }, [status])
-
-  const preparing = leadIn != null
-  useEffect(() => {
-    if (!preparing) return
-    const handle = engine.current
-    let tick = performance.now()
-    const deadline = tick + setupSeconds * 1000
-    const id = window.setInterval(() => {
-      const current = latest.current
-      const now = performance.now()
-      if (engine.current !== handle || !handle?.preparing) return
-      if (!visible() || current.blocked || !current.available || current.phase !== 'ready' ||
-          current.row?.id !== handle.preparing || now - tick > 2000) return cancel()
-      tick = now
-      const remaining = Math.ceil((deadline - now) / 1000)
-      if (remaining > 0) setLeadIn(remaining)
-      else {
-        // The controller persists START before showing the next set. Keep the
-        // ready prompt silent during that write instead of asking for a tap.
-        window.clearInterval(id)
-        current.startNext?.()
-      }
-    }, 200)
-    return () => window.clearInterval(id)
-  }, [preparing])
-
-  return { status, toggle, cancel, replay, speaking, autoAdvance, setAutoAdvance, leadIn, solo, setSolo }
+  return {
+    status, toggle, cancel, replay, speaking, solo, setSolo, stage, round,
+    preparing: stage != null && stage !== 'go',
+    resume: () => prepare(engine.current, {
+      // A partially worked row may predate the coach. Always explain it
+      // once before using the brief reminder on subsequent resumes.
+      resume: engine.current?.started === identity(latest.current) && elapsed(latest.current) > 0
+    })
+  }
 }

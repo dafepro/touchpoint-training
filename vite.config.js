@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -11,6 +13,10 @@ const root = fileURLToPath(new URL('.', import.meta.url))
 export default defineConfig(({ command, isPreview }) => {
   const bundlePath = process.env.TRAINING_PREVIEW_BUNDLE
   const demo = process.env.VITE_TRAINING_DEMO === '1'
+  // A UI-only release must not force another voice download.
+  const voiceRevision = command === 'build'
+    ? createHash('sha256').update(readFileSync(new URL('./src/lib/voice/neural-phrases.json', import.meta.url))).digest('hex')
+    : ''
   assertPrivatePreviewMode({ bundlePath, command, isPreview, demo })
   return {
     root,
@@ -22,6 +28,7 @@ export default defineConfig(({ command, isPreview }) => {
       ...(bundlePath ? [privateTrainingPreview(bundlePath)] : [])
     ],
     define: {
+      __VOICE_PHRASES_REVISION__: JSON.stringify(voiceRevision),
       __TRAINING_DEMO__: process.env.VITE_TRAINING_DEMO === '1',
       __TRAINING_PRIVATE_PREVIEW__: !!bundlePath,
       __TRAINING_BUILD__: JSON.stringify(process.env.APP_BUILD || 'local')

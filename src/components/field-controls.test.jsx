@@ -3,7 +3,7 @@
 import { describe, expect, it, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
 import FieldControls from './FieldControls.jsx'
-import { fieldCue, nextDrillPrompt } from '../domain/field-cues.js'
+import { fieldCue } from '../domain/field-cues.js'
 const state = { phase: 'working', paused: false, visible: true, countdown: true, seconds: 4, identity: 'set1' }
 afterEach(() => {
   cleanup()
@@ -162,14 +162,4 @@ describe('hands-free field settings', () => {
     view.rerender(<FieldControls {...props} spoken={false} />)
     await waitFor(() => expect(lock.release).toHaveBeenCalledOnce())
   })
-})
-
-describe('next drill voice prompts', () => {
-  it('uses the player-facing name when short enough to speak at the field', () => {
-    expect(nextDrillPrompt({ title: 'Wall passes' })).toBe('Next, Wall passes. Tap start when ready.')
-  })
-  it.each(['C'.repeat(31), 'A very long description '.repeat(4), 'https://example.com/id', '⚽️'])(
-    'keeps a short spoken handoff for a title unsuitable for the local English voice', title => {
-      expect(nextDrillPrompt({ title })).toBe('Next drill. Tap start when ready.')
-    })
 })

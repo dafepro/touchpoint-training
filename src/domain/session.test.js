@@ -3,6 +3,7 @@ import { syntheticCatalog } from '../../fixtures/catalog.js'
 import { resumeSavedSession } from './session.js'
 import {
   createSession,
+  createStartedSession,
   getSessionView,
   reduceSession,
   selectCurrentAssignment,
@@ -494,36 +495,134 @@ describe('self-paced elapsed practice time', () => {
 
 describe('player-armed hands-free timed sets', () => {
   const tick = (session, now) => command(session, 'TICK', now, { handsFreeSince: 0 })
+  const advance = (session, now, extra = {}) => command(session, 'ADVANCE_HANDS_FREE', now, {
+    handsFreeSince: 0, handsFreeObservedAt: now - 500, expectedPhase: session.phase, ...extra
+  })
   const interval = (extra = {}) => command(start(one('time', {
     sets: 1, durationSec: 2, side: 'each', restSec: 2, ...extra
   })), 'START', 0)
 
-  it('records each observed side once, takes the rest, and waits for the player to save', () => {
+  it('keeps the timer stopped through instructions for both sides and saves after the last observed set', () => {
     let s = tick(tick(interval(), 1000), 2000)
     expect(s.phase).toBe('rest')
     expect(s.rows.map(row => row.actual)).toEqual([2, null])
     s = tick(tick(s, 3000), 4000)
+    expect(s).toMatchObject({ phase: 'ready', timer: null })
+    expect(getSessionView(s, 18000).remainingSec).toBe(2)
+    expect(tick(s, 19000)).toBe(s)
+    s = advance(s, 20000)
     expect([s.phase, s.timer.ownerRowId]).toEqual(['working', s.rows[1].id])
-    s = tick(tick(s, 5000), 6000)
+    expect(s.timer.deadline).toBe(22000)
+    s = tick(tick(s, 21000), 22000)
     expect(s.phase).toBe('complete')
     expect(s.status).toBe('active')
     expect(s.rows.map(row => row.actual)).toEqual([2, 2])
-    expect(tick(s, 7000)).toBe(s)
-    expect(validateSession(s)).toEqual(s)
+    expect(tick(s, 23000)).toBe(s)
+    const saved = advance(s, 23100)
+    expect(validateSession(saved)).toMatchObject({ status: 'completed' })
+    expect(advance(saved, 23101)).toBe(saved)
   })
-  it('starts the next side immediately when zero rest was prescribed', () => {
+  it('gives zero-rest switches the same pre-Go pause', () => {
     const s = tick(interval({ restSec: 0 }), 2000)
-    expect(s.phase).toBe('working')
-    expect(s.timer.ownerRowId).toBe(s.rows[1].id)
+    expect(s).toMatchObject({ phase: 'ready', timer: null })
+    expect(advance(s, 8000).timer).toMatchObject({ startedAt: 8000, ownerRowId: s.rows[1].id })
     expect(s.rows[1].actual).toBeNull()
   })
-  it.each(['time', 'reps'])('waits for an explicit start before a different %s drill', mode => {
+  it.each(['time', 'reps'])('starts a different %s drill on Go and never infers a rep result', mode => {
     const a = one('time', { side: 'both', sets: 1, durationSec: 2, restSec: 2 })
     a.drills.push({ ...assignment().drills.find(d => d.mode === mode), id: 'second' })
     let s = command(start(a), 'START', 0)
     s = tick(tick(s, 2000), 4000)
     expect(s.phase).toBe('ready')
     expect(s.rows[1]).toMatchObject({ status: 'pending', actual: null })
+    s = advance(s, 10000)
+    expect(s.phase).toBe('working')
+    expect(advance(s, 10500)).toBe(s)
+    if (mode === 'reps') {
+      expect(advance(s, 70500, { roundComplete: true })).toBe(s)
+      expect(command(s, 'DONE', 71000, { actual: 3 }).rows[1]).toMatchObject({ status: 'done', actual: 3 })
+    }
+  })
+  it('discards the initial setup tap but preserves observed and resumed work', () => {
+    const initial = interval({ durationSec: 20 })
+    const arm = (s, now) => command(s, 'INTERRUPT_HANDS_FREE', now, { enabling: true })
+    const fresh = arm(tick(initial, 2000), 3000)
+    expect(fresh).toMatchObject({ phase: 'ready', timer: null })
+    expect(fresh.rows[0]).toMatchObject({ status: 'pending', actual: null })
+    expect(advance(fresh, 10000).timer.deadline).toBe(30000)
+    const paused = arm(tick(initial, 2000), 4000)
+    expect(paused.rows[0]).toMatchObject({ status: 'stopped', actual: 4 })
+    expect(getSessionView(paused, 20000)).toMatchObject({ elapsedSec: 4, remainingSec: 16 })
+    const resumed = command(paused, 'START', 20000)
+    expect(arm(resumed, 21500).rows[0].actual).toBe(5.5)
+  })
+  it('rejects missing, late or stale coach commands and never acknowledges a watch-only row', () => {
+    const s = start(one())
+    expect(advance(s, 1000, { handsFreeSince: undefined })).toBe(s)
+    expect(advance(s, 1000, { handsFreeSince: 1001 })).toBe(s)
+    expect(advance(s, 1000, { rowId: 'other' })).toBe(s)
+    expect(advance(s, 1000, { expectedPhase: 'rest' })).toBe(s)
+    const watch = start(one('watch'))
+    expect(advance(watch, 1000)).toBe(watch)
+  })
+  it('skipping a rest or warm-up while guided cannot jump ahead of instructions', () => {
+    const rest = tick(interval(), 2000)
+    expect(command(rest, 'START_AFTER_REST', 2500, { handsFreeSince: 2000 }))
+      .toMatchObject({ phase: 'ready', timer: null })
+    const warmup = createStartedSession({ ...one(), note: 'Warm up for 20 seconds.' }, { id: 'warm', now: 0 })
+    const skipped = command(warmup, 'START_AFTER_WARMUP', 3000, { handsFreeSince: 0 })
+    expect(skipped).toMatchObject({ phase: 'ready', timer: null, handledWarmupCue: warmup.warmup.cue })
+    expect(skipped.warmup).toBeUndefined()
+    expect(validateSession(skipped)).toEqual(skipped)
+  })
+  it('waits for expiry of timed warm-up and cooldown, then advances without awarding unobserved work', () => {
+    const plan = { ...one('time', { durationSec: 2 }), note: 'Warm up for 20 seconds. Cool down for 10 seconds.' }
+    let s = createStartedSession(plan, { id: 'paced', now: 0 })
+    s = command(s, 'INTERRUPT_HANDS_FREE', 2700, { enabling: true })
+    expect(s.warmup).toMatchObject({ elapsedSec: 0, startedAt: null })
+    s = advance(s, 11000)
+    expect(s.warmup.startedAt).toBe(11000)
+    expect(advance(s, 30900)).toBe(s)
+    expect(advance(s, 31000, { handsFreeObservedAt: 20000 })).toBe(s)
+    s = advance(s, 31000)
+    expect(s).toMatchObject({ phase: 'ready', timer: null })
+    s = tick(advance(s, 36000), 38000)
+    expect(s.phase).toBe('cooldown')
+    s = advance(s, 42000)
+    expect(s.cooldown).toMatchObject({ begun: true, startedAt: 42000 })
+    expect(advance(s, 51900)).toBe(s)
+    expect(advance(s, 52000, { roundComplete: true })).toBe(s)
+    expect(validateSession(advance(s, 52000))).toMatchObject({ status: 'completed', cooldownSeconds: 10 })
+  })
+  it('runs three one-minute coach rounds for open warm-up, free play and cooldown', () => {
+    const plan = { ...one('watch', { mode: 'practice' }), note: 'Warm up with easy movement. Cool down with a walk.' }
+    const advanceRound = (s, now) => advance(s, now, { roundComplete: true })
+    let s = createStartedSession(plan, { id: 'untimed', now: 0 })
+    expect(advanceRound(s, 59999)).toBe(s)
+    s = advanceRound(s, 60200)
+    expect(s.phase).toBe('ready')
+    s = advance(s, 70000)
+    expect(advanceRound(s, 129999)).toBe(s)
+    s = advanceRound(s, 130250)
+    expect(s.rows[0]).toMatchObject({ status: 'done', actual: null, practiceSeconds: 60 })
+    expect(s.phase).toBe('cooldown')
+    s = advance(s, 140000)
+    expect(advanceRound(s, 199999)).toBe(s)
+    expect(validateSession(advanceRound(s, 200900))).toMatchObject({ status: 'completed', cooldownSeconds: 60 })
+  })
+  it('pauses after a foreground gap and cannot silently truncate longer open-ended practice', () => {
+    const s = command(start(one('watch', { mode: 'practice' })), 'START', 0)
+    expect(advance(s, 65000, { handsFreeSince: 63500, roundComplete: true })).toBe(s)
+    const missed = { handsFreeSince: 0, handsFreeObservedAt: 23000 }
+    expect(advance(s, 62000, { ...missed, roundComplete: true })).toBe(s)
+    const paused = command(s, 'TICK', 62000, missed)
+    expect(getSessionView(paused, 72000)).toMatchObject({ practicePaused: true, practiceSeconds: 23 })
+    expect(advance(paused, 73000, { roundComplete: true })).toBe(paused)
+    const resumed = advance(paused, 74000)
+    expect(advance(resumed, 111001, { roundComplete: true }).rows[0].practiceSeconds).toBe(60)
+    const long = command(s, 'INTERRUPT_HANDS_FREE', 80000, { enabling: true })
+    const running = advance(long, 86000)
+    expect(advance(running, 87000, { roundComplete: true })).toBe(running)
   })
   it('requires review after a missed heartbeat and keeps the last observed duration', () => {
     let s = tick(interval({ durationSec: 8 }), 1000)
@@ -548,7 +647,7 @@ describe('player-armed hands-free timed sets', () => {
     expect(s.timer).toMatchObject({ paused: true, remainingSec: 4 })
     s = command(s, 'RESUME_REST', 30000)
     for (let now = 31000; now <= 34000; now += 1000) s = tick(s, now)
-    expect(s.phase).toBe('working')
+    expect(s.phase).toBe('ready')
     expect(s.rows[1].status).toBe('pending')
   })
   it('checkpoints an interruption during work or rest without advancing again', () => {

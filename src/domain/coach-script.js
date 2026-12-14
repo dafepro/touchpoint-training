@@ -1,5 +1,4 @@
 import { activeGuidance, coachingBrief } from './drill-guidance.js'
-import { nextDrillPrompt } from './field-cues.js'
 import { standardMovementCue } from './standard-workouts.js'
 
 const count = (n, unit) => `${n} ${unit}${n === 1 ? '' : 's'}`
@@ -12,7 +11,7 @@ const fits = (text, words) => text.length <= 450 && text.split(/\s+/).length <= 
 function spokenLine(value, limit = 35) {
   const text = (value || '').trim().normalize('NFKD').replace(/\p{Mark}/gu, '')
     .replace(/(\d)[–-](\d)/g, '$1 to $2').replace(/[‘’]/g, "'").replace(/[–—·]/g, ' ').replace(/&/g, ' and ')
-    .replace(/(\d)\s*×\s*(\d)/g, '$1 by $2').replace(/(\d)\s*m\b(?=[- ](?:wide|area|gate|gap|target|rectangle|square|lane))/gi, '$1 meter')
+    .replace(/(\d)\s*×\s*(\d)/g, '$1 by $2').replace(/(\d)\s*m\b(?=[- ](?:long|wide|area|gate|gap|target|rectangle|square|lane|clear|outdoor|layout))/gi, '$1 meter')
     .replace(/\b1\s*m\b/g, '1 meter').replace(/(\d)\s*m\b/g, '$1 meters').replace(/\s+/g, ' ').trim()
   if (!/[a-z]/i.test(text) || text.length > 240 || !fits(text, limit) ||
       /\S{25,}|\d{6}|https?:|www\.|[^a-z0-9 ',.!?():;-]/i.test(text)) return ''
@@ -63,9 +62,15 @@ function directions(state) {
   const lastStep = brief.steps.findLastIndex(line => details.includes(line))
   const sequence = lastStep > 0 ? brief.steps.slice(0, lastStep + 1) : [cue]
   const steps = lines(...new Set([...sequence, ...details]))
-  const move = spokenLine(nameSide(fieldPhrases.get(steps) || steps, row), 40)
+  let move = spokenLine(nameSide(fieldPhrases.get(steps) || steps, row), 40)
   const setup = move.startsWith('Lie on your back') ? layout.split('Lie on your back')[0] : layout
-  return { setup: spokenLine(nameSide(setup, row), 30), move: move || 'Check the drill guide for the steps.' }
+  if (setup.includes('Start in a high plank')) move = move.replace('High plank. Hands under shoulders. ', '')
+  if (setup.includes('Place your back against the wall')) move = move.replace('Back against the wall. ', '')
+  const layoutCue = spokenLine(nameSide(setup, row), 30)
+  const first = move.split(/(?<=[.!?])\s+/)[0]
+  if (first && layoutCue.toLowerCase().endsWith(first.toLowerCase()) && first.length < move.length)
+    move = move.slice(first.length).trim()
+  return { setup: layoutCue, move: move || 'Check the drill guide for the steps.' }
 }
 
 function withSetup(intro, setup, task) {
@@ -73,62 +78,48 @@ function withSetup(intro, setup, task) {
   return fits(full, 56) ? full : lines(intro, task)
 }
 
-function instructions(state, replay) {
-  const { row, drill, seconds, finalRow } = state
-  const { setup, move } = directions(state)
-  const side = sideOf(state)
-  const name = row?.setNumber > 1 && !replay ? `Set ${row.setNumber}.` : titleOf(drill)
-  const mode = row?.mode || drill.mode
-  if (mode === 'time') {
-    if (!(seconds > 0)) return null
-    const dose = duration(seconds) + '.'
-    const shortText = seconds <= 4 ? side || 'Go!' : lines(side, dose)
-    return { text: lines(name, side, dose, move), shortText, sound: 'start' }
-  }
-  if (mode === 'reps') {
-    const dose = count(row?.target || drill.reps, 'rep') + '.'
-    const finish = row?.setNumber > 1 && !replay ? 'Tap Log when done.' : 'Count your reps, then tap Log.'
-    const text = withSetup(lines(name, side, dose), replay && setup, lines(move, finish))
-    return { text, sound: 'start' }
-  }
-  if (mode === 'practice') {
-    const finish = state.paused ? 'Tap Resume when ready.' : finalRow ? 'Tap Finish when done.' : 'Tap Next drill when ready.'
-    return { text: withSetup(name, replay && setup, lines(move, finish)), sound: 'start' }
-  }
-  return null
-}
+// A briefing has no start signal and no time limit. The controller waits for
+// actual playback to end before playing the three count and starting work.
+export const countIn = ['Three.', 'Two.', 'One.', 'Go!']
+export const finishCue = 'Full time! Nice work. What was your favorite move today?'
 
-function prepare(state, { replay, lead } = {}) {
-  const { row, drill, paused, autoStart, seconds } = state
-  const { setup, move } = directions(state)
-  const intro = lines(lead, titleOf(drill), sideOf(state))
-  const resume = paused || row?.status === 'stopped'
-  if (autoStart && !resume && seconds > 0) {
-    const starts = `Starting in ${duration(seconds)}.`
-    const shortSet = drill.durationSec <= 12
-    const text = withSetup(lines(intro, starts), setup, replay || shortSet ? move : '')
-    return { text, shortText: lines(intro, starts) }
+export function coachIntro(state, { replay = false, resume = false } = {}) {
+  const { phase, row, drill, warmup, cooldown } = state
+  if (phase === 'warmup' || phase === 'cooldown') {
+    if (resume && !replay) return { text: 'Pick up where you left off.' }
+    const interval = warmup || cooldown
+    const cue = spokenLine(interval.cue) || (warmup ? 'Time to warm up.' : 'Time to cool down.')
+    return { text: lines(cue, interval.durationSec == null && 'One minute. Get ready!') }
   }
-  const action = resume ? 'Tap Resume when ready.' : 'Tap Start when ready.'
-  const explain = replay || resume || drill.durationSec <= 12
-  if (!explain && !setup && !row?.side && !lead) return { text: nextDrillPrompt(drill) }
-  return { text: withSetup(intro, row?.setNumber > 1 && !replay ? '' : setup, lines(explain && move, action)) }
+  if (!drill || drill.mode === 'watch') return null
+  const mode = row?.mode || drill.mode
+  const side = sideOf(state)
+  if (resume && mode !== 'reps' && !replay) return { text: lines(side, 'Pick up where you left off.') }
+  const { setup, move } = directions(state)
+  const short = row?.setNumber > 1 && !replay
+  const name = short ? `Set ${row.setNumber}.` : titleOf(drill)
+  const intro = lines(name, side)
+  if (mode === 'reps') {
+    const amount = count(row?.target || drill.reps, 'rep') + '.'
+    const task = lines(!short && move, 'Tap Done after your last rep.')
+    return { text: withSetup(lines(intro, amount), !short && setup, task) }
+  }
+  const dose = mode === 'practice' ? 'One minute' : duration(row?.target || drill.durationSec)
+  if (short) return { text: lines(intro, dose + '.') }
+  return { text: withSetup(lines(intro, dose + '.'), setup, move) }
 }
 
 function rest(previous, state) {
-  const { seconds, drill, row, completedCount, totalCount } = state
+  const { seconds, completedCount, totalCount } = state
   if (!(seconds > 0)) return null
   const time = seconds <= 5 ? 'Rest.' : `Rest for ${duration(seconds)}.`
-  const newDrill = previous?.drill?.id !== drill.id
-  const next = newDrill || !row?.setNumber ? titleOf(drill) : `Set ${row.setNumber}.`
   let progress = ''
   if (seconds >= 12 && previous?.phase === 'working' && completedCount > previous.completedCount) {
-    if (completedCount === 1) progress = 'First set logged!'
+    if (completedCount === 1) progress = 'First set done!'
     else if (completedCount === totalCount - 1) progress = 'One set left!'
-    else if (completedCount === Math.ceil(totalCount / 2)) progress = 'Half the sets logged!'
+    else if (completedCount === Math.ceil(totalCount / 2)) progress = 'Half the sets done!'
   }
-  const preview = lines(next && `Next, ${next}`, sideOf(state))
-  return { text: lines(time, progress, preview), shortText: time, sound: 'rest' }
+  return { text: lines(time, progress, sideOf(state)), shortText: 'Rest.', sound: 'rest' }
 }
 
 // Change roles or direction only when the movement itself calls for it.
@@ -155,65 +146,29 @@ function challenge({ drill, row }) {
   return second ? 'Find your rhythm.' : 'One move at a time.'
 }
 
-function interval(state) {
-  const { phase, seconds, cooldown, warmup, paused } = state
-  if (phase === 'warmup' && seconds === 0) return prepare(state, { lead: 'Warm up complete.' })
-  if (phase === 'cooldown' && seconds === 0) return { text: 'Full time! Tap Save practice.', sound: 'finish' }
-  if (phase === 'cooldown' && !cooldown.begun)
-    return { text: 'All sets logged! Tap Start cooldown when ready.', sound: 'finish' }
-  const cue = spokenLine((warmup || cooldown).cue)
-  const label = warmup ? 'Warm up.' : 'Cool down.'
-  const action = paused ? 'Tap Resume when ready.' : seconds == null
-    ? warmup ? 'Tap Start when ready.' : 'Tap Finish when done.' : ''
-  return { text: lines(warmup && !paused && 'Here we go!', cue || label, action), shortText: label }
-}
-
-function tick(previous, state) {
-  const { phase, row, seconds, drill, practiceSeconds } = state
-  if (phase === 'working' && row?.mode === 'practice') {
-    if (Math.floor(practiceSeconds) === 30 && Math.floor(previous.practiceSeconds) === 29)
-      return { text: challenge(state), optional: true }
-    return null
-  }
-  if (seconds === 0 && previous.seconds > 0 && (phase === 'warmup' || phase === 'cooldown'))
-    return interval(state)
-  if (seconds == null || previous.seconds !== seconds + 1) return null
-  const countdown = ['One.', 'Two.', 'Three.'][seconds - 1]
-  if (countdown) return { text: countdown, maxSeconds: 0.95 }
-  if (phase === 'rest' && seconds === 10 && state.totalSeconds >= 30) {
-    const side = sideOf(state)
-    if (side) return { text: `Ten seconds. Get ready to use your ${side.toLowerCase()}`, optional: true }
-    const next = row?.setNumber > 1 ? `set ${row.setNumber}.` : titleOf(drill)
-    return { text: next ? `Ten seconds. Get ready for ${next}` : 'Ten seconds. Get ready!', optional: true }
-  }
+// Counts always mean a start. Use a distinct verbal warning near the end
+// so a player who isn't looking never hears two identical countdowns.
+export function coachCue(previous, state, { replay = false } = {}) {
+  if (state.blocked || (state.paused && !replay)) return null
+  const { phase, row, seconds, drill, saved } = state
+  if (saved) return previous?.saved ? null : { text: finishCue, sound: 'finish' }
+  const changed = !previous || previous.phase !== phase || previous.row?.id !== row?.id ||
+    previous.drill?.id !== drill?.id || previous.paused || previous.blocked
+  if (phase === 'rest' && (changed || replay)) return rest(previous, state)
+  if (phase === 'review') return changed ? { text: 'Check your time on your phone.' } : null
+  if (replay || (changed && phase === 'working' && row?.mode === 'reps' &&
+      (!previous?.blocked || previous.phase !== phase || previous.row?.id !== row.id))) return coachIntro(state, { replay })
+  if (changed || seconds == null || previous.seconds !== seconds + 1) return null
+  if (phase === 'rest' && seconds === 10 && state.totalSeconds >= 30)
+    return { text: 'Ten seconds. Get ready!', optional: true }
   if (phase === 'warmup' && seconds >= 30 && seconds === Math.floor(state.warmup.durationSec / 2))
     return { text: 'Halfway through the warm up. Keep it easy.', optional: true }
   if (phase === 'cooldown' && seconds >= 30 && seconds === Math.floor(state.cooldown.durationSec / 2))
     return { text: 'Think of one move you want to try in your next game.', optional: true }
-  if (phase !== 'working' || row?.mode !== 'time' || seconds < 10) return null
-  const target = row.target || drill.durationSec
-  if (seconds === Math.floor(target / 2))
+  if (phase !== 'working' || !['time', 'practice'].includes(row?.mode)) return null
+  const target = row.target || state.totalSeconds
+  if (seconds === 5 && target >= 15) return { text: 'Five seconds left!', optional: true }
+  if (seconds >= 10 && seconds === Math.floor(target / 2))
     return { text: `Halfway! ${challenge(state)}`, optional: true }
-  return null
-}
-
-// The controller supplies observed seconds. Replayed guidance describes the
-// current task, never queues missed countdowns or awards credit for work.
-export function coachCue(previous, current, { replay = false } = {}) {
-  if (current.blocked || (current.paused && previous && !replay)) return null
-  const { phase, row, drill } = current
-  const changed = !previous || replay || previous.phase !== phase || previous.row?.id !== row?.id ||
-    previous.drill?.id !== drill?.id || previous.paused || previous.blocked ||
-    previous.cooldown?.begun !== current.cooldown?.begun || previous.autoStart !== current.autoStart ||
-    previous.saved !== current.saved
-  if (!changed) return tick(previous, current)
-  if (phase === 'warmup' || phase === 'cooldown') return interval(current)
-  if (phase === 'complete')
-    return { text: current.saved ? 'Nice work! What was your favorite move today?' : 'Full time! Tap Finish to save.', sound: 'finish' }
-  if (phase === 'review') return { text: 'Check your time on your phone.' }
-  if (!drill || drill.mode === 'watch') return null
-  if (phase === 'ready') return prepare(current, { replay })
-  if (phase === 'rest') return rest(previous, current)
-  if (phase === 'working') return instructions(current, replay)
   return null
 }

@@ -3,6 +3,8 @@ import { clone, quantity, requireId, validateAssignment } from './content.js'
 import { prescribedCooldown, prescribedWarmup } from './practice-timing.js'
 
 const OBSERVED_GAP_MS = 2500
+export const COACH_ROUND_SECONDS = 60
+const ARM_GRACE_MS = 3000
 export const sessionOrigins = Object.freeze({
   featured: 'Featured', assigned: 'Assigned', personal: 'Self-made', saved: 'Playbook',
   shared: 'Shared link', random: 'Surprise me', repeat: 'Repeat', 'single-drill': 'Single drill'
@@ -94,16 +96,17 @@ export function createSession(assignment, { id, now }) {
     clockRevision: 0
   }
 }
-// One tap begins the prescribed warm-up or first drill. A reference video
-// still waits for acknowledgement.
-export function createStartedSession(assignment, { id, now, commandId = `start-${id}` }) {
+// A guided launch saves the practice immediately but leaves all clocks
+// stopped until Go. The permission to advance is never written to storage.
+export function createStartedSession(assignment, { id, now, commandId = `start-${id}`, audioLaunch = false }) {
   const session = createSession(assignment, { id, now })
   const prescription = prescribedWarmup(session.assignment)
   if (prescription) {
     session.phase = 'warmup'
-    session.warmup = { ...prescription, elapsedSec: 0, startedAt: now }
+    session.warmup = { ...prescription, elapsedSec: 0, startedAt: audioLaunch ? null : now }
     return session
   }
+  if (audioLaunch) return session
   return reduceSession(session, { type: 'START', id: commandId, sessionId: id, rowId: session.currentRowId, now })
 }
 // Reopen the original prescription and its recorded quantities. Closed time never runs a clock.
@@ -203,8 +206,8 @@ function startTimedRow(session, row, now) {
   }
 }
 
-// Only a live, player-armed foreground tick may advance this drill. Reopening
-// the app, wall-clock changes and gaps between ticks never authorize more work.
+// Expiry records work but never starts another clock. The next row stays
+// ready until its spoken directions and countdown have actually played.
 function tickHandsFree(session, row, now, armedAt) {
   const timer = session.timer
   if (timer.kind === 'work') {
@@ -217,7 +220,6 @@ function tickHandsFree(session, row, now, armedAt) {
       return
     }
     record(session, row, row.target, now)
-    if (session.phase !== 'ready') return
   } else {
     if (timer.paused) return
     const observedAt = Math.max(armedAt, timer.observedAt ?? armedAt)
@@ -231,10 +233,37 @@ function tickHandsFree(session, row, now, armedAt) {
     session.phase = 'ready'
     session.timer = null
   }
-  const next = current(session)
-  const prior = session.rows.find(item => item.id === timer.ownerRowId)
-  if (next?.mode === 'time' && next.status === 'pending' && next.drillId === prior.drillId)
-    startTimedRow(session, next, now)
+}
+
+// Warm-up, cooldown and free play have no countdown timer in session.timer.
+// Their live coach keeps the same foreground observation window as timed work.
+function missedCoachObservation(session, command) {
+  const clock = session.warmup || session.cooldown || session.practiceTimer
+  if (clock?.startedAt == null || clock.paused) return null
+  const last = Math.max(clock.startedAt, command.handsFreeSince, command.handsFreeObservedAt ?? 0)
+  return command.now - last > OBSERVED_GAP_MS ? last : null
+}
+
+function coachAction(session, { now, roundComplete, handsFreeSince }) {
+  const { phase, warmup, cooldown, practiceTimer } = session
+  const interval = warmup || cooldown
+  const timer = interval || practiceTimer
+  if (roundComplete) {
+    // Never retrofit a one-minute target to a longer attempt, or claim
+    // untimed work simply because the player returned after a pause.
+    if (timer?.startedAt == null || timer.paused || timer.durationSec != null) return null
+    const measure = interval ? intervalElapsed : practiceElapsed
+    if (measure(timer, handsFreeSince) >= COACH_ROUND_SECONDS || measure(timer, now) < COACH_ROUND_SECONDS) return null
+    return warmup ? 'START_AFTER_WARMUP' : cooldown ? 'FINISH' : 'DONE'
+  }
+  if (phase === 'ready') return 'START'
+  if (phase === 'complete') return 'FINISH'
+  if (practiceTimer?.paused) return 'RESUME_PRACTICE'
+  if (!interval) return null
+  if (interval.startedAt === null) return warmup ? 'RESUME_WARMUP' : 'START_COOLDOWN'
+  if (interval.durationSec != null && intervalElapsed(interval, now) >= interval.durationSec)
+    return warmup ? 'START_AFTER_WARMUP' : 'FINISH'
+  return null
 }
 
 function reconcile(session, now, foreground) {
@@ -268,6 +297,18 @@ export function reduceSession(original, command) {
   requireId(command.id, 'Command ID')
   at(command.now)
   if (original.appliedCommandIds.includes(command.id)) return original
+  const guided = Number.isFinite(command.handsFreeSince) && command.handsFreeSince <= command.now
+  const roundComplete = command.type === 'ADVANCE_HANDS_FREE' && command.roundComplete
+  if (command.type === 'ADVANCE_HANDS_FREE') {
+    if (!guided || command.expectedPhase !== original.phase || command.rowId !== original.currentRowId ||
+        missedCoachObservation(original, command) != null) return original
+    const type = coachAction(original, command)
+    if (!type) return original
+    command = { ...command, type }
+  } else if (['TICK', 'INTERRUPT_HANDS_FREE'].includes(command.type) && guided) {
+    const missed = missedCoachObservation(original, command)
+    if (missed != null) command = { ...command, type: 'INTERRUPT_HANDS_FREE', now: missed }
+  }
   if (
     [
       'START',
@@ -355,6 +396,10 @@ export function reduceSession(original, command) {
         if (session.phase !== 'rest') return original
         session.timer = null
       } else if (session.phase !== 'ready') return original
+      if (guided && command.type !== 'START') {
+        session.phase = 'ready'
+        break
+      }
       session.phase = 'working'
       session.lastActionAt = now
       session.lastCompletion = null
@@ -392,6 +437,7 @@ export function reduceSession(original, command) {
       if (row.mode === 'practice') {
         if (command.actual != null) throw new Error('Self-paced practice has no measured quantity')
         record(session, row, null, now)
+        if (roundComplete) row.practiceSeconds = COACH_ROUND_SECONDS
         break
       }
       {
@@ -439,15 +485,22 @@ export function reduceSession(original, command) {
       break
     case 'INTERRUPT_HANDS_FREE': {
       const interval = session.warmup || session.cooldown
+      // Start practice starts the first clock immediately. A tap to turn on
+      // the coach in those opening seconds means the player is still setting
+      // up. Preserve all previously checkpointed time on resumed attempts.
+      const fresh = (timer) => command.enabling && now - timer.startedAt <= ARM_GRACE_MS
       if (interval?.startedAt != null) {
-        interval.elapsedSec = intervalElapsed(interval, now)
+        if (interval.elapsedSec || !fresh(interval)) interval.elapsedSec = intervalElapsed(interval, now)
         interval.startedAt = null
       } else if (session.practiceTimer && !session.practiceTimer.paused) {
-        session.practiceTimer.elapsedBefore = practiceElapsed(session.practiceTimer, now)
+        if (session.practiceTimer.elapsedBefore || !fresh(session.practiceTimer))
+          session.practiceTimer.elapsedBefore = practiceElapsed(session.practiceTimer, now)
         session.practiceTimer.paused = true
       } else if (session.phase === 'working' && work) {
-        row.actual = work.interruptedElapsed ?? observedElapsed(work, now)
-        row.status = 'stopped'
+        if (row.status !== 'pending' || !fresh(work)) {
+          row.actual = work.interruptedElapsed ?? observedElapsed(work, now)
+          row.status = 'stopped'
+        }
         session.phase = 'ready'
         session.timer = null
       } else if (session.phase === 'rest' && !session.timer.paused) {
@@ -458,7 +511,7 @@ export function reduceSession(original, command) {
     }
     case 'TICK':
       if (session.phase === 'review') return original
-      if (session.timer && Number.isFinite(command.handsFreeSince))
+      if (session.timer && guided)
         tickHandsFree(session, row, now, command.handsFreeSince)
       else reconcile(session, now, true)
       changed = !!original.timer
@@ -597,7 +650,8 @@ export function reduceSession(original, command) {
       }
       delete session.warmup
       if (session.cooldown) {
-        if (!session.continuation) session.cooldownSeconds = session.cooldown.begun ? intervalElapsed(session.cooldown, now) : null
+        if (!session.continuation) session.cooldownSeconds = roundComplete ? COACH_ROUND_SECONDS
+          : session.cooldown.begun ? intervalElapsed(session.cooldown, now) : null
         delete session.cooldown
       }
       checkpointPractice(session, now)
@@ -631,7 +685,7 @@ export function getSessionView(session, now) {
       ? Math.max(0, (timer.deadline - now) / 1000)
       : timer?.kind === 'rest'
         ? Math.max(0, timer.paused ? timer.remainingSec : (timer.deadline - now) / 1000)
-        : null
+        : session.phase === 'ready' && row?.mode === 'time' ? Math.max(0, row.target - (row.actual ?? 0)) : null
   const types = {
     cooldown: ['FINISH', 'Save practice'],
     warmup: ['START_AFTER_WARMUP', 'Start first drill'],

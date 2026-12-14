@@ -13,6 +13,7 @@ export default function TodayView({
   assignment,
   activeSession,
   onStart,
+  onStartAudio,
   onResume,
   alternative,
   onOpenDrill,
@@ -105,7 +106,9 @@ export default function TodayView({
                 </p>
               )}
               <PracticePreparation practice={assignment} />
-              <HomePracticeActions alternative={alternative}>
+              <HomePracticeActions alternative={alternative}
+                onStartAudio={!activeSession && !reviewOnly && !preview ? onStartAudio : undefined}
+                disabled={disabled || !onStart}>
                 <Button
                   icon="forward"
                   className="qt-assignment-start pb-practice-start"

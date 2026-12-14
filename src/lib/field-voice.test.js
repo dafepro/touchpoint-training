@@ -38,10 +38,15 @@ it('unlocks in the gesture and plays the newest requested cue only', async () =>
   await setup
   let finish
   synth.synthesize.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
-  const old = voice.speak('Start the set')
-  await voice.speak('Three')
+  const stale = vi.fn()
+  const heard = vi.fn(() => expect(played[0].start).toHaveBeenCalledOnce())
+  const old = voice.speak('Start the set', null, { onPlay: stale })
+  expect(stale).not.toHaveBeenCalled()
+  await voice.speak('Three', null, { onPlay: heard })
   finish(pcm())
   await old
+  expect(heard).toHaveBeenCalledOnce()
+  expect(stale).not.toHaveBeenCalled()
   expect(played).toHaveLength(1)
   expect(played[0].start).toHaveBeenCalledOnce()
   await voice.speak('Three')
