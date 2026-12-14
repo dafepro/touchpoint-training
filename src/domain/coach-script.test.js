@@ -1,6 +1,5 @@
-import clips from '../lib/voice/neural-phrases.json'
 import { describe, expect, it } from 'vitest'
-import { coachCue, coachIntro, countIn, finishCue } from './coach-script.js'
+import { coachCue, coachIntro, countIn, finishCue, upcomingCoachLines } from './coach-script.js'
 import { standardDrills } from './standard-workouts.js'
 
 function work(drill, side = null) {
@@ -76,25 +75,15 @@ describe('audio coach', () => {
     }
   })
 
-  it('has neural recordings for starter instructions, count-in and common handoffs', () => {
-    const lines = new Set([...countIn, finishCue, 'Five seconds left!', 'Ten seconds. Get ready!'])
-    for (const drill of standardDrills()) {
-      for (const side of drill.side === 'each' ? ['left', 'right'] : [null]) {
-        const state = work(drill, side)
-        for (let n = 1; n <= drill.sets; n++) {
-          state.row.setNumber = n
-          lines.add(coachIntro(state).text)
-          lines.add(coachIntro(state, { resume: true }).text)
-          if (drill.mode !== 'time') continue
-          const seconds = Math.floor(drill.durationSec / 2)
-          const cue = coachCue({ ...state, seconds: seconds + 1 }, { ...state, seconds })
-          if (cue) lines.add(cue.text)
-        }
-      }
-    }
-    const rest = { ...taps, phase: 'rest', seconds: 15, row: { side: 'left' } }
-    lines.add(coachCue(taps, rest).text)
-    expect([...lines].filter(line => !Object.hasOwn(clips, line))).toEqual([])
+  it('predicts only upcoming calls, even when resuming partway through a timed set', () => {
+    const last = { ...taps, completedCount: 2, totalCount: 3 }
+    expect(upcomingCoachLines(last)).toEqual([
+      expect.stringMatching(/Halfway.*quiet taps/i), 'Five seconds left!', finishCue
+    ])
+    expect(upcomingCoachLines({ ...last, seconds: 12 })).toEqual(['Five seconds left!', finishCue])
+    expect(upcomingCoachLines({ ...last, seconds: 4 })).toEqual([finishCue])
+    const rest = { ...taps, phase: 'rest', seconds: 15 }
+    expect(upcomingCoachLines(rest)).toContain(coachIntro({ ...taps, phase: 'ready' }).text)
   })
 
   it('keeps even a short target out of the briefing and gives the correct side again on resume', () => {

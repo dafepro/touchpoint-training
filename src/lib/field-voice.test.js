@@ -9,7 +9,7 @@ let audio, synth, played
 
 beforeEach(() => {
   played = []
-  synth = { synthesize: vi.fn(async () => pcm()), dispose: vi.fn() }
+  synth = { clearQueue: vi.fn(), synthesize: vi.fn(async () => pcm()), dispose: vi.fn() }
   createVoiceEngine.mockResolvedValue(synth)
   audio = {
     state: 'running', resume: vi.fn(async () => {}), close: vi.fn(async () => {}), destination: {},
@@ -57,13 +57,35 @@ it('unlocks in the gesture and plays the newest requested cue only', async () =>
   voice.dispose()
 })
 
+it('switches silently, regenerates cached instructions and ignores the prior voice in flight', async () => {
+  const voice = createFieldVoice()
+  await voice.enable()
+  const intro = 'Use quick soft touches around the second cone.'
+  expect(await voice.prime([intro])).toBe(true)
+  expect(synth.synthesize).toHaveBeenCalledWith(intro, 'max', true)
+  let finish
+  synth.synthesize.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  const old = voice.speak('Left foot.')
+  voice.setVoice('serena')
+  expect(synth.clearQueue).toHaveBeenCalledOnce()
+  finish(pcm())
+  await old
+  expect(played).toHaveLength(0)
+  await voice.speak(intro)
+  expect(synth.synthesize).toHaveBeenLastCalledWith(intro, 'serena', false)
+  voice.setVoice('danny')
+  expect(played[0].stop).toHaveBeenCalledOnce()
+  expect(played).toHaveLength(1)
+  voice.dispose()
+})
+
 it('plays a shorter cue or just the signal when a countdown is close', async () => {
   const voice = createFieldVoice()
   await voice.enable()
   synth.synthesize.mockResolvedValueOnce(pcm(4))
   const options = { sound: 'start', shortText: 'Go!', maxSeconds: 1 }
   await voice.speak('Left foot. Keep the ball close.', null, options)
-  expect(synth.synthesize).toHaveBeenLastCalledWith('Go!')
+  expect(synth.synthesize).toHaveBeenLastCalledWith('Go!', 'max', false)
   expect(played[0].buffer.duration).toBeCloseTo(0.62)
   expect(played[0].buffer.getChannelData(0).at(-1)).toBeCloseTo(0.14)
 
@@ -154,7 +176,7 @@ it('discards a late worker when setup times out', async () => {
   createVoiceEngine.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
   const voice = createFieldVoice()
   const failed = expect(voice.enable()).rejects.toThrow('timed out')
-  await vi.advanceTimersByTimeAsync(20000)
+  await vi.advanceTimersByTimeAsync(120000)
   await failed
   finish(synth)
   await Promise.resolve()

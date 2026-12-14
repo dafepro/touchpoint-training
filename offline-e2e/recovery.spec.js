@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { resolve, extname } from 'node:path'
 import { catalog, assignedTitle } from '../e2e/fixtures.js'
-import { observePlayback } from '../e2e/voice-playback.js'
+import { kittenPart, kittenParts, observePlayback, silenceAudio } from '../e2e/voice-playback.js'
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url))
 const test = base.extend({
@@ -23,7 +23,7 @@ const test = base.extend({
       }
       const path = new URL(request.url, 'http://localhost').pathname
       requestedPaths.push(path)
-      if (voiceUnavailable && (path.includes('/neural-phrases-') || path.endsWith('.wasm'))) {
+      if (voiceUnavailable && kittenPart(path) === 'english') {
         response.writeHead(503)
         response.end()
         return
@@ -65,6 +65,8 @@ const test = base.extend({
             '.json': 'application/json',
             '.woff2': 'font/woff2',
             '.svg': 'image/svg+xml',
+            '.onnx': 'application/octet-stream',
+            '.bin': 'application/octet-stream',
             '.wasm': 'application/wasm'
           }[extname(file)] || 'text/plain'
         )
@@ -99,19 +101,30 @@ const test = base.extend({
   }
 })
 
-async function voicePractice(source) {
+test.beforeEach(async ({ context }) => {
+  await context.addInitScript(silenceAudio)
+})
+
+function voicePractice() {
   const sample = structuredClone(catalog)
-  const opening = sample.assignments[0].drills[0]
-  if (source === 'neural') {
-    const additions = JSON.parse(await readFile(resolve(dist, 'practice-additions.json'), 'utf8'))
-    const taps = additions.practices.flatMap(p => p.assignment.drills).find(d => d.title === 'Toe Taps')
-    Object.assign(opening, { ...taps, id: opening.id, media: opening.media })
-  } else Object.assign(opening, { mode: 'time', durationSec: 60, restSec: 0 })
+  const assignment = sample.assignments[0]
+  assignment.drills = [{
+    ...assignment.drills[1], title: 'Garden passes',
+    instructions: 'Pass the ball between the two purple cones.'
+  }]
   return sample
 }
 
-test('retrying both interrupted voice downloads restores neural playback without a refresh', async ({ page, site }) => {
-  site.setCatalog(await voicePractice('neural'))
+async function expectCustomVoice(page, voice) {
+  await expect.poll(() => page.evaluate(() => window.fieldVoiceBuffers.find(cue => cue.rms > 0.002)),
+    { timeout: 15_000 }).toMatchObject({
+    source: 'kitten', voice, sampleRate: 24000,
+    text: expect.stringMatching(/garden passes.*3 reps.*two purple cones/i)
+  })
+}
+
+test('retrying an interrupted model download generates custom coaching without a refresh', async ({ page, site }) => {
+  site.setCatalog(voicePractice())
   await observePlayback(page)
   await page.goto(site.url)
   await page.getByRole('button', { name: 'Start practice', exact: true }).click()
@@ -119,34 +132,31 @@ test('retrying both interrupted voice downloads restores neural playback without
   site.setVoiceUnavailable(true)
   await voice.click()
   await expect(voice).toContainText(/retry/i)
+  await expect(voice).toHaveAttribute('aria-pressed', 'false')
+  expect(await page.evaluate(() => window.fieldVoiceBuffers)).toEqual([])
   site.setVoiceUnavailable(false)
   await voice.click()
-  await expect.poll(() => page.evaluate(() => window.fieldVoiceBuffers.find(c => c.rms > 0.002)?.source)).toBe('neural')
-  expect(site.requestedPaths.filter(path => path.includes('/neural-phrases-'))).toHaveLength(2)
-  expect(site.requestedPaths.filter(path => path.endsWith('.wasm'))).toHaveLength(1)
+  await expectCustomVoice(page, 'max')
+  expect(site.requestedPaths.filter(path => kittenPart(path) === 'english')).toHaveLength(2)
 })
 
-for (const source of ['neural', 'flite']) test(`${source} downloads on demand and speaks after an offline reload`, async ({
+test('the voice pack downloads only on demand and a different voice works after an offline reload', async ({
   page, context, browserName, site
 }) => {
-  site.setCatalog(await voicePractice(source))
+  site.setCatalog(voicePractice())
   await observePlayback(page)
   const button = name => page.getByRole('button', { name, exact: true })
   const voice = button('Audio coach')
-  const phraseRequests = () => site.requestedPaths.filter(path => path.includes('/neural-phrases-'))
-  const fallbackRequests = () => site.requestedPaths.filter(path => path.endsWith('.wasm'))
-  const audible = () => page.evaluate(() => window.fieldVoiceBuffers.find(clip => clip.rms > 0.002)?.source)
+  const downloads = () => site.requestedPaths.map(kittenPart).filter(Boolean).sort()
   await page.goto(site.url)
   await page.evaluate(() => navigator.serviceWorker.ready)
   await button('Start practice').click()
   await expect(voice).toHaveAttribute('aria-pressed', 'false')
-  expect(phraseRequests()).toHaveLength(0)
-  expect(fallbackRequests()).toHaveLength(0)
+  expect(downloads()).toEqual([])
   await voice.click()
-  await expect(voice).toHaveAttribute('aria-pressed', 'true')
-  await expect.poll(audible).toBe(source)
-  expect(phraseRequests()).toHaveLength(1)
-  expect(fallbackRequests()).toHaveLength(source === 'neural' ? 0 : 1)
+  await expect(voice).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 })
+  await expectCustomVoice(page, 'max')
+  expect(downloads()).toEqual(kittenParts)
   await button('Back to practice, keeping your progress').click()
   await expect(button('Continue practice')).toBeVisible()
 
@@ -155,10 +165,13 @@ for (const source of ['neural', 'flite']) test(`${source} downloads on demand an
   await page.reload()
   await button('Continue practice').click()
   await expect(voice).toHaveAttribute('aria-pressed', 'false')
-  expect(await audible()).toBeUndefined()
+  await button('Field settings').click()
+  await page.getByRole('radio', { name: 'Serena', exact: true }).check()
+  await button('Close dialog').click()
+  expect(await page.evaluate(() => window.fieldVoiceBuffers)).toEqual([])
   await voice.click()
-  await expect(voice).toHaveAttribute('aria-pressed', 'true')
-  await expect.poll(audible).toBe(source)
+  await expect(voice).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 })
+  await expectCustomVoice(page, 'serena')
 })
 
 test('production shell reloads offline with saved work and reconnects without replacing that work', async ({

@@ -172,3 +172,36 @@ export function coachCue(previous, state, { replay = false } = {}) {
     return { text: `Halfway! ${challenge(state)}`, optional: true }
   return null
 }
+
+// Synthesize likely upcoming lines while there is time to spare. The live
+// state machine still decides what to say, so skipping or editing a rest cannot
+// play an obsolete instruction. Nothing from this lookahead is persisted.
+export function upcomingCoachLines(state) {
+  const { phase, row, drill, sessionRows, assignment, seconds } = state
+  const lines = new Set()
+  function at(n) {
+    if (n == null || n <= 0 || n >= seconds) return
+    const cue = coachCue({ ...state, seconds: n + 1 }, { ...state, seconds: n })
+    if (cue?.text) lines.add(cue.text)
+  }
+  if (phase === 'rest') {
+    at(10)
+    const next = coachIntro({ ...state, phase: 'ready' })
+    if (next) lines.add(next.text)
+  } else if (phase === 'working') {
+    at(Math.floor((row?.target || state.totalSeconds) / 2))
+    at(5)
+    const pos = sessionRows?.findIndex(s => s.id === row?.id)
+    const following = pos >= 0 && sessionRows.slice(pos + 1).find(s => s.status !== 'done')
+    const nextDrill = following && assignment?.drills?.find(d => d.id === following.drillId)
+    if (nextDrill && drill.restSec > 0) {
+      const cue = rest(state, { ...state, seconds: drill.restSec, row: following,
+        drill: nextDrill, completedCount: state.completedCount + 1 })
+      if (cue) lines.add(cue.text)
+    } else if (state.completedCount === state.totalCount - 1) lines.add(finishCue)
+  } else if (phase === 'cooldown' || phase === 'warmup') {
+    at(Math.floor((state.cooldown || state.warmup).durationSec / 2))
+    if (phase === 'cooldown') lines.add(finishCue)
+  }
+  return [...lines]
+}

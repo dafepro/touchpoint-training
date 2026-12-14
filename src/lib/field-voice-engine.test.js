@@ -1,79 +1,173 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createVoiceEngine } from './field-voice-engine.js'
+import { loadVoicePack } from './voice-pack-cache.js'
 
-const voiceFetch = vi.fn()
-const terminate = vi.fn()
-const dictionary = vi.fn()
-const context = {
-  decodeAudioData: vi.fn(async () => ({
-    sampleRate: 24000,
-    getChannelData: () => new Float32Array(2400).fill(0.3, 800, 1600)
-  }))
-}
+vi.mock('./voice-pack-cache.js', () => ({ loadVoicePack: vi.fn() }))
+
+let controller, files, worker, started
 
 beforeEach(() => {
-  vi.stubGlobal('fetch', voiceFetch.mockImplementation(async () => new Response('wasm')))
-  dictionary.mockImplementation(worker => worker.onmessage({ data: { 'Go!': 'AQID' } }))
+  vi.useFakeTimers()
+  controller = new AbortController()
+  files = Object.fromEntries(['runtime', 'english', 'max', 'serena', 'danny'].map(key => [key, new ArrayBuffer(4)]))
+  loadVoicePack.mockResolvedValue(files)
+  worker = null
+  started = Promise.withResolvers()
   vi.stubGlobal('Worker', class {
-    constructor(url) {
-      if (String(url).includes('neural-phrases')) queueMicrotask(() => dictionary(this))
+    postMessage = vi.fn()
+    terminate = vi.fn()
+    constructor() {
+      worker = this
+      started.resolve()
     }
-    terminate = terminate
-    postMessage({ binary, id }) {
-      const data = binary
-        ? { ready: true }
-        : { id, samples: Float32Array.of(0.4), sampleRate: 16000 }
-      queueMicrotask(() => this.onmessage({ data }))
+    reply(data) { this.onmessage({ data }) }
+    finish() {
+      const { id } = this.postMessage.mock.lastCall[0]
+      this.reply({ id, samples: Float32Array.of(0.25), sampleRate: 24000 })
     }
   })
 })
-afterEach(() => vi.unstubAllGlobals())
 
-it('decodes only the requested local line and drops padding without fetching Flite', async () => {
-  const engine = await createVoiceEngine(context)
-  expect(context.decodeAudioData).not.toHaveBeenCalled()
-  const clip = await engine.synthesize('Go!')
-  expect(clip).toMatchObject({ source: 'neural', sampleRate: 24000 })
-  expect(clip.samples).toHaveLength(2000)
-  expect(clip.samples.coachPhrase).toEqual({ text: 'Go!', source: 'neural' })
-  expect(new Uint8Array(context.decodeAudioData.mock.calls[0][0])).toEqual(Uint8Array.of(1, 2, 3))
-  expect(voiceFetch).not.toHaveBeenCalled()
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+async function ready() {
+  const pending = createVoiceEngine(controller.signal)
+  await started.promise
+  worker.reply({ ready: true })
+  return pending
+}
+
+it('transfers the verified pack once, then identifies each dynamic line and its voice', async () => {
+  const engine = await ready()
+  expect(loadVoicePack).toHaveBeenCalledExactlyOnceWith(controller.signal)
+  expect(worker.postMessage).toHaveBeenCalledExactlyOnceWith({ files }, Object.values(files))
+  const line = 'Take five touches with your left foot.'
+  const pending = engine.synthesize(line, 'danny')
+  expect(worker.postMessage).toHaveBeenLastCalledWith({ id: 1, text: line, voice: 'danny' })
+  worker.finish()
+  const clip = await pending
+  expect(clip).toMatchObject({ source: 'kitten', sampleRate: 24000, voice: 'danny' })
+  expect(clip.samples.coachPhrase).toEqual({ text: line, source: 'kitten', voice: 'danny' })
+  expect(Array.from(clip.samples)).toEqual([0.25])
   engine.dispose()
-  await expect(engine.synthesize('Go!')).rejects.toThrow('Voice unavailable')
+  await expect(engine.synthesize(line, 'danny')).rejects.toThrow('Voice unavailable')
 })
 
-it('shares one fallback worker across missing and unplayable lines and returns to neural when possible', async () => {
-  const engine = await createVoiceEngine(context)
-  context.decodeAudioData.mockRejectedValueOnce(new Error('unreadable MP3'))
-  const clips = await Promise.all(['Go!', 'A private drill.', 'constructor'].map(engine.synthesize))
-  expect(clips.map(clip => clip.source)).toEqual(['flite', 'flite', 'flite'])
-  expect(voiceFetch).toHaveBeenCalledTimes(1)
-  expect(voiceFetch.mock.calls[0][0]).toContain('.wasm')
-  expect(await engine.synthesize('Go!')).toMatchObject({ source: 'neural' })
+it('serializes inference, promoting live speech and the matching prefetched voice ahead of hints', async () => {
+  const engine = await ready()
+  const clips = [
+    engine.synthesize('In progress', 'max', true),
+    engine.synthesize('Rest', 'max', true),
+    engine.synthesize('Go!', 'max', true),
+    engine.synthesize('Go!', 'serena', true),
+    engine.synthesize('Three.', 'serena')
+  ]
+  expect(worker.postMessage).toHaveBeenCalledTimes(2) // pack and one active cue
+  worker.finish()
+  expect(worker.postMessage.mock.lastCall[0].text).toBe('Three.')
+  engine.prioritize('Go!', 'serena')
+  for (const id of [4, 2, 3]) {
+    worker.finish()
+    expect(worker.postMessage.mock.lastCall[0].id).toBe(id)
+  }
+  worker.finish()
+  const results = await Promise.all(clips)
+  expect(results.map(c => c.samples.coachPhrase.text)).toEqual(['In progress', 'Rest', 'Go!', 'Go!', 'Three.'])
+  expect(worker.postMessage).toHaveBeenCalledTimes(6)
   engine.dispose()
-  await Promise.resolve()
-  expect(terminate).toHaveBeenCalledTimes(2)
 })
 
-it('retrieves fresh neural phrases after an earlier download failed', async () => {
-  dictionary.mockImplementationOnce(worker => worker.onerror())
-  const first = await createVoiceEngine(context)
-  expect(await first.synthesize('Go!')).toMatchObject({ source: 'flite' })
-  first.dispose()
-  const second = await createVoiceEngine(context)
-  expect(await second.synthesize('Go!')).toMatchObject({ source: 'neural' })
-  expect(dictionary).toHaveBeenCalledTimes(2)
-  expect(voiceFetch).toHaveBeenCalledOnce()
-  second.dispose()
+it('clears queued hints when changing voice and lets active inference drain before the new voice', async () => {
+  const engine = await ready()
+  const current = engine.synthesize('Set one', 'max')
+  const dropped = ['Two.', 'One.'].map(text => engine.synthesize(text, 'max', true))
+  engine.clearQueue()
+  for (const clip of dropped) await expect(clip).rejects.toThrow('Cue cancelled')
+  const next = engine.synthesize('Set one', 'serena')
+  worker.finish()
+  await expect(current).resolves.toMatchObject({ voice: 'max' })
+  expect(worker.postMessage).toHaveBeenCalledTimes(3)
+  expect(worker.postMessage.mock.lastCall[0].voice).toBe('serena')
+  worker.finish()
+  await expect(next).resolves.toMatchObject({ voice: 'serena' })
+  engine.dispose()
 })
 
-it('can retry after a failed fallback download on a fresh opt-in', async () => {
-  voiceFetch.mockRejectedValueOnce(new Error('offline'))
-  const first = await createVoiceEngine(context)
-  await expect(first.synthesize('New instructions.')).rejects.toThrow('Voice unavailable')
-  first.dispose()
-  const next = await createVoiceEngine(context)
-  expect(await next.synthesize('New instructions.')).toMatchObject({ source: 'flite' })
-  expect(voiceFetch).toHaveBeenCalledTimes(2)
-  next.dispose()
+it('skips a failed or empty cue without losing the next line', async () => {
+  const engine = await ready()
+  const error = engine.synthesize('Unreadable', 'danny')
+  const empty = engine.synthesize('Silent', 'danny', true)
+  const next = engine.synthesize('Go!', 'danny', true)
+  worker.reply({ id: 1, error: true })
+  await expect(error).rejects.toThrow('Unable to speak this cue')
+  worker.reply({ id: 2, samples: new Float32Array() })
+  await expect(empty).rejects.toThrow('Unable to speak this cue')
+  worker.finish()
+  await expect(next).resolves.toMatchObject({ voice: 'danny' })
+  engine.dispose()
+})
+
+it('does not create a worker if the player leaves during the pack download', async () => {
+  const pending = createVoiceEngine(controller.signal)
+  controller.abort()
+  await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+  expect(worker).toBeNull()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it.each([
+  ['abort', () => controller.abort()],
+  ['failure', () => worker.reply({ failed: true })],
+  ['timeout', () => vi.advanceTimersByTime(30000)]
+])('rejects worker setup on %s and ignores late readiness', async (_, interrupt) => {
+  const pending = createVoiceEngine(controller.signal)
+  await started.promise
+  interrupt()
+  worker.reply({ ready: true })
+  await expect(pending).rejects.toThrow('Voice unavailable')
+  expect(worker.terminate).toHaveBeenCalledOnce()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it.each([
+  ['abort', () => controller.abort()],
+  ['timeout', () => vi.advanceTimersByTime(45000)],
+  ['wrong ID', () => worker.reply({ id: 2, samples: Float32Array.of(1) })],
+  ['error', () => worker.onerror()],
+  ['message error', () => worker.onmessageerror()]
+])('rejects active and queued work exactly once on %s', async (_, interrupt) => {
+  const engine = await ready()
+  const active = engine.synthesize('Three.', 'max')
+  const queued = engine.synthesize('Two.', 'max', true)
+  interrupt()
+  worker.finish()
+  for (const cue of [active, queued]) await expect(cue).rejects.toThrow('Voice unavailable')
+  engine.dispose()
+  expect(worker.terminate).toHaveBeenCalledOnce()
+  expect(worker.postMessage).toHaveBeenCalledTimes(2)
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('closes an unreachable worker immediately if dispatch throws', async () => {
+  const engine = await ready()
+  worker.postMessage.mockImplementationOnce(() => { throw new Error('Worker terminated') })
+  await expect(engine.synthesize('Go!', 'serena')).rejects.toThrow('Voice unavailable')
+  expect(worker.terminate).toHaveBeenCalledOnce()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('starts a fresh timeout for each inference, including a cue that waited in the queue', async () => {
+  const engine = await ready()
+  const first = engine.synthesize('Briefing', 'max')
+  const second = engine.synthesize('Three.', 'max', true)
+  for (const cue of [first, second]) {
+    vi.advanceTimersByTime(44000)
+    worker.finish()
+    await expect(cue).resolves.toMatchObject({ source: 'kitten' })
+  }
+  expect(vi.getTimerCount()).toBe(0)
+  engine.dispose()
 })

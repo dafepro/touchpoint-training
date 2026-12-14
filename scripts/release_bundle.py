@@ -21,6 +21,10 @@ SHA = re.compile(r'[a-f0-9]{40}')
 MAX_ARCHIVE = 128 * 1024 * 1024
 MAX_EXPANDED = 512 * 1024 * 1024
 VOICE_PACK = re.compile(r'assets/assets/field-voice-[a-zA-Z0-9_-]{8,}\.wasm')
+KITTEN_FILES = {
+    'assets/assets/kitten-' + Path(name).stem + '-' + sha[:16] + Path(name).suffix: sha
+    for name, sha in json.loads((Path(__file__).parent / 'field-voice/kitten-assets.json').read_text()).items()
+}
 MARKERS = (b'SYNTHETIC_TRAINING_DEMO_ONLY', b'LOCAL_PRIVATE_TRAINING_PREVIEW_ONLY', b'sourceMappingURL=')
 
 
@@ -49,7 +53,7 @@ def assert_runtime_configuration(path):
 
 
 def allowed_path(name):
-    return name in REQUIRED or VOICE_PACK.fullmatch(name) or name in {'assets/practice-additions.json', 'assets/featured-practice.json', 'assets/sw.js'} or bool(re.fullmatch(r'assets/assets/[a-zA-Z0-9_-]+\.(js|css|woff2|svg|png)', name))
+    return name in REQUIRED or name in KITTEN_FILES or VOICE_PACK.fullmatch(name) or name in {'assets/practice-additions.json', 'assets/featured-practice.json', 'assets/sw.js'} or bool(re.fullmatch(r'assets/assets/[a-zA-Z0-9_-]+\.(js|css|woff2|svg|png)', name))
 
 
 def audit_files(files, sha):
@@ -59,7 +63,11 @@ def audit_files(files, sha):
         raise ValueError('Release contains missing or unapproved public files')
     if sum(map(len, files.values())) > MAX_EXPANDED:
         raise ValueError('Release exceeds expanded size limit')
+    if files.keys() & KITTEN_FILES.keys() and not KITTEN_FILES.keys() <= files.keys():
+        raise ValueError('Incomplete KittenTTS voice pack')
     for name, data in files.items():
+        if name in KITTEN_FILES and digest(data) != KITTEN_FILES[name]:
+            raise ValueError('Unexpected KittenTTS asset')
         if VOICE_PACK.fullmatch(name) and (not data.startswith(b'\0asm\x01\0\0\0') or len(data) > 8 * 1024 * 1024):
             raise ValueError('Invalid field voice WebAssembly pack')
         if any(marker in data for marker in MARKERS):

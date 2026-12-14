@@ -3,7 +3,7 @@ import { loadCatalog, loadCatalogEdition } from './catalog.js'
 import { json, privateHeaders, safeId } from './http.js'
 import { mediaResponse } from './media.js'
 
-const voicePack = (path) => /^\/assets\/field-voice-[a-zA-Z0-9_-]{8,}\.wasm$/.test(path)
+const voicePack = (path) => /^\/assets\/kitten-(?:runtime-[a-f0-9]{16}\.wasm|english-[a-f0-9]{16}\.onnx|(?:max|danny|serena)-[a-f0-9]{16}\.bin)$/.test(path)
 
 const publicAsset = (path) =>
   [
@@ -71,7 +71,7 @@ async function routeRequest(request, env, now) {
     if (/^\/assets\/field-voice-worker-[a-zA-Z0-9_-]+\.js$/.test(path)) {
       headers.set('Content-Security-Policy', "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'")
     }
-    if (voicePack(path)) headers.set('Content-Type', 'application/wasm')
+    if (voicePack(path)) headers.set('Content-Type', path.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream')
     headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
     return new Response(request.method === 'HEAD' ? null : asset.body, { status: asset.status, headers })
   } catch {

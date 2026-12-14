@@ -1,49 +1,46 @@
-// The first page may precede service worker control. Safari also restricts cache
-// access in dedicated workers. Keep the optional public model in the page cache.
-const cacheName = 'touchpoint-field-voice-v1'
-// SHA-256 of the pinned Flite/SLT build (see scripts/field-voice). Fetch checks
-// the whole download before a captive portal or truncated pack can enter the cache.
-export const voicePackIntegrity = 'sha256-Z64WkIqzsN034pdmQqSM2OGW3GnGtj2miBrwrB7u0Ng='
+// Only public, pinned model bytes belong in Cache Storage. Workout text and
+// synthesized audio never leave the tab. Reuse individual files across releases.
+const cacheName = 'touchpoint-kitten-v1'
 
-async function keepPack(cache, url, response) {
-  await cache.put(url, response)
-  // Keep the previous release for tabs still using the preceding app shell.
-  for (const old of (await cache.keys()).slice(0, -2)) await cache.delete(old)
+async function matches(bytes, integrity) {
+  const hash = await globalThis.crypto.subtle.digest('SHA-256', bytes)
+  return 'sha256-' + btoa(String.fromCharCode(...new Uint8Array(hash))) === integrity
 }
 
-// Cache only the public phrase dictionary. The decoder is part of the offline
-// shell, so even the very first visit can save the data before SW control.
-export async function loadVoicePhrases(url, load) {
-  let cache
-  try {
-    cache = await globalThis.caches?.open('touchpoint-coaching-phrases-v1')
-    const saved = await cache?.match(url)
-    if (saved) return await saved.json()
-  } catch { /* A damaged cache entry can be replaced by the current release. */ }
-
-  const phrases = await load()
+async function loadFile(cache, { key, url, integrity }, signal) {
   if (cache) {
     try {
-      await keepPack(cache, url, Response.json(phrases))
-    } catch { /* Storage is optional, including on a low-space phone. */ }
+      const cached = await cache.match(url)
+      if (cached) {
+        const bytes = await cached.arrayBuffer()
+        if (await matches(bytes, integrity)) return [key, bytes]
+        await cache.delete(url)
+      }
+    } catch { /* Fall through to a fresh, verified copy. */ }
   }
-  return phrases
+  const response = await fetch(url, { credentials: 'omit', redirect: 'error', signal, integrity })
+  if (!response.ok || response.redirected) throw new Error('Voice file unavailable')
+  const bytes = await response.arrayBuffer()
+  if (!(await matches(bytes, integrity))) throw new Error('Invalid voice file')
+  try {
+    await cache?.put(url, new Response(bytes))
+  } catch { /* Low-space and private tabs can still coach this workout. */ }
+  return [key, bytes]
 }
 
-export async function fetchVoicePack(url) {
+export async function loadVoicePack(signal, assets = __KITTEN_ASSETS__) {
   let cache
-  try {
-    cache = await globalThis.caches?.open(cacheName)
-    const saved = await cache?.match(url)
-    if (saved) return saved
-  } catch { /* Storage may be unavailable in a private tab. */ }
-
-  const response = await fetch(url, { credentials: 'omit', integrity: voicePackIntegrity })
-  if (!response.ok || response.redirected) throw new Error('Voice download failed')
+  try { cache = await globalThis.caches?.open(cacheName) } catch { /* Persistence is optional. */ }
+  const files = await Promise.all(assets.map(asset => loadFile(cache, asset, signal)))
+  // Retain the last version of each file for any older, still-open app shell.
   if (cache) {
     try {
-      await keepPack(cache, url, response.clone())
-    } catch { /* The voice can still run for this session. */ }
+      const requests = await cache.keys()
+      for (const { key } of assets) {
+        const versions = requests.filter(req => new URL(req.url).pathname.startsWith('/assets/kitten-' + key + '-'))
+        for (const old of versions.slice(0, -2)) await cache.delete(old)
+      }
+    } catch { /* Cache cleanup must never block a practice. */ }
   }
-  return response
+  return Object.fromEntries(files)
 }

@@ -17,7 +17,7 @@ function runner(overrides = {}) {
   }
   const voice = {
     enable: vi.fn().mockResolvedValue(), speak: vi.fn().mockResolvedValue(),
-    prime: vi.fn(), cancel: vi.fn(), dispose: vi.fn()
+    prime: vi.fn(), cancel: vi.fn(), dispose: vi.fn(), setVoice: vi.fn()
   }
   createFieldVoice.mockReturnValue(voice)
   const view = renderHook(useHandsFreeSets, { initialProps: initial })
@@ -29,10 +29,137 @@ function runner(overrides = {}) {
   return { initial, voice, view, play, end, lines, toggle, update }
 }
 const tick = ms => act(() => { vi.advanceTimersByTime(ms) })
-beforeEach(() => { vi.useFakeTimers() })
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.resetAllMocks(); vi.restoreAllMocks() })
+beforeEach(() => {
+  vi.useFakeTimers()
+  const storage = new Map()
+  vi.stubGlobal('localStorage', { getItem: key => storage.get(key), setItem: (key, id) => storage.set(key, id) })
+})
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.resetAllMocks(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
+
+describe('coach voice selection', () => {
+  it('remembers a silent choice and applies it before enabling the next session', async () => {
+    const { view } = runner()
+    expect(view.result.current.voice).toBe('max')
+    act(() => view.result.current.setVoice('danny'))
+    act(() => view.result.current.setVoice('unknown'))
+    expect(view.result.current.voice).toBe('danny')
+    expect(view.result.current.status).toBe('off')
+    view.unmount()
+    const next = runner({ paused: true })
+    expect(next.view.result.current.voice).toBe('danny')
+    expect(createFieldVoice).not.toHaveBeenCalled()
+    await next.toggle()
+    expect(next.voice.setVoice).toHaveBeenCalledExactlyOnceWith('danny')
+    expect(next.voice.setVoice).toHaveBeenCalledBefore(next.voice.enable)
+    expect(next.voice.speak).not.toHaveBeenCalled()
+    expect(next.voice.prime).not.toHaveBeenCalled()
+  })
+
+  it('cancels the old voice without previewing and ignores late playback and errors after resume', async () => {
+    const { view, initial, voice, lines, toggle } = runner()
+    const pending = Promise.withResolvers()
+    voice.speak.mockReturnValueOnce(pending.promise)
+    await toggle()
+    const [, ended, { onPlay }] = voice.speak.mock.lastCall
+    voice.cancel.mockClear()
+    act(() => view.result.current.setVoice('serena'))
+    expect(voice.cancel).toHaveBeenCalledOnce()
+    expect(voice.setVoice).toHaveBeenLastCalledWith('serena')
+    expect(view.result.current).toMatchObject({ voice: 'serena', stage: null, speaking: false })
+    tick(30000)
+    expect(lines()).toHaveLength(1)
+    act(() => view.result.current.resume())
+    expect(lines()[1]).toBe(lines()[0])
+    await act(async () => {
+      onPlay()
+      ended()
+      pending.reject(new Error('Old voice cancelled'))
+    })
+    tick(30000)
+    expect(view.result.current).toMatchObject({ status: 'on', stage: 'listen', speaking: true })
+    expect(lines()).toHaveLength(2)
+    expect(initial.advance).not.toHaveBeenCalled()
+    expect(initial.interrupt).not.toHaveBeenCalled()
+  })
+})
 
 describe('spoken set control', () => {
+  it('waits for every count-in clip even when the briefing has already finished', async () => {
+    const { view, voice, toggle, play, end, initial, lines } = runner()
+    const clips = Promise.withResolvers()
+    voice.prime.mockReturnValueOnce(clips.promise)
+    await toggle()
+    expect(voice.prime).toHaveBeenCalledExactlyOnceWith(['Three.', 'Two.', 'One.', 'Go!'])
+    play()
+    end()
+    tick(30000)
+    expect(lines()).toHaveLength(1)
+    expect(view.result.current.stage).toBe('listen')
+    await act(async () => { clips.resolve(true) })
+    tick(349)
+    expect(lines()).toHaveLength(1)
+    tick(1)
+    expect(lines().at(-1)).toBe('Three.')
+    expect(view.result.current.stage).toBe('listen')
+    play()
+    expect(view.result.current.stage).toBe(3)
+    expect(initial.advance).not.toHaveBeenCalled()
+  })
+
+  it.each([true, false])('ignores a paused count-in resolving to %s after resuming the same set', async ready => {
+    const { view, voice, toggle, end, lines, initial } = runner()
+    const old = Promise.withResolvers()
+    const fresh = Promise.withResolvers()
+    voice.prime.mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise)
+    await toggle()
+    end()
+    act(() => view.result.current.cancel())
+    act(() => view.result.current.resume())
+    end()
+    await act(async () => { old.resolve(ready) })
+    tick(30000)
+    expect(view.result.current).toMatchObject({ status: 'on', stage: 'listen' })
+    expect(lines()).toHaveLength(2)
+    await act(async () => { fresh.resolve(true) })
+    tick(350)
+    expect(lines().slice(2)).toEqual(['Three.'])
+    expect(initial.advance).not.toHaveBeenCalled()
+  })
+
+  it('leaves the timer stopped if the required count-in fails to load', async () => {
+    const { view, voice, toggle, end, initial, lines } = runner()
+    voice.prime.mockResolvedValueOnce(false)
+    await toggle()
+    end()
+    await act(async () => {})
+    tick(30000)
+    expect(view.result.current).toMatchObject({ status: 'error', stage: null })
+    expect(initial.interrupt).toHaveBeenCalledOnce()
+    expect(initial.advance).not.toHaveBeenCalled()
+    expect(lines()).toHaveLength(1)
+  })
+
+  it('does not start the timer when Go arrives after the player paused on One', async () => {
+    const { view, voice, toggle, play, end, initial } = runner()
+    await toggle()
+    end()
+    tick(350)
+    for (let beat = 3; beat > 0; beat--) {
+      play()
+      end()
+      tick(1000)
+    }
+    expect(view.result.current.stage).toBe(1)
+    const [line, ended, { onPlay }] = voice.speak.mock.lastCall
+    expect(line).toBe('Go!')
+    act(() => view.result.current.cancel())
+    act(onPlay)
+    act(ended)
+    tick(30000)
+    expect(initial.advance).not.toHaveBeenCalled()
+    expect(view.result.current).toMatchObject({ status: 'on', stage: null, speaking: false })
+  })
+
   it('waits for the whole briefing, counts in from audible beats, and advances only when Go plays', async () => {
     const { initial, voice, view, toggle, play, end, lines, update } = runner()
     expect(createFieldVoice).not.toHaveBeenCalled()
