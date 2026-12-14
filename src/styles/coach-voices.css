@@ -35,10 +35,15 @@
   font-size: 15px;
   font-weight: 700;
 }
-.pb-voice-picker small {
+.pb-voice-picker small,
+.pb-field-dialog .pb-music-note {
   color: var(--qt-muted);
   font-size: 12px;
   font-weight: 500;
+}
+.pb-voice-picker .pb-music-note {
+  display: block;
+  margin-top: 6px;
 }
 .pb-voice-options {
   display: grid;

@@ -42,6 +42,7 @@ export function silenceAudio() {
     ...muted,
     set(value) { silence(this); muted.set.call(this, value) }
   })
+  window.__silentMedia = element => volume.get.call(element) === 0
   const play = media.play
   media.play = function (...args) {
     silence(this)
@@ -53,36 +54,93 @@ export function silenceAudio() {
 // as playing it. Always pair this observer with silenceAudio in the fixture.
 export async function observePlayback(page) {
   await page.addInitScript(() => {
-    window.fieldVoiceBuffers = []
-    const phraseFor = new WeakMap()
+    const heard = []
+    window.voiceClips = []
+    const groups = new WeakMap()
+    let pending, sync
+    // One Android count-in contains four words. Count a word only once
+    // the actual playing media clock crosses its sample offset.
+    Object.defineProperty(window, 'fieldVoiceBuffers', { get() { sync?.(); return heard } })
     const copy = AudioBuffer.prototype.copyToChannel
-    AudioBuffer.prototype.copyToChannel = function (samples, ...args) {
-      if (samples.coachPhrase) phraseFor.set(this, samples.coachPhrase)
-      return copy.call(this, samples, ...args)
+    AudioBuffer.prototype.copyToChannel = function (samples, channel, offset = 0) {
+      if (samples.coachPhrase) {
+        if (!groups.has(this)) groups.set(this, { words: [], next: 0 })
+        pending = groups.get(this)
+        let energy = 0
+        for (const sample of samples) energy += sample * sample
+        pending.words.push({
+          ...samples.coachPhrase, duration: samples.length / this.sampleRate, sampleRate: this.sampleRate,
+          rms: Math.sqrt(energy / samples.length), offset: offset / this.sampleRate
+        })
+      }
+      return copy.call(this, samples, channel, offset)
     }
+
+    function observe(group, position, time, route) {
+      sync = () => {
+        while (group.next < group.words.length && position() >= group.words[group.next].offset) {
+          const cue = group.words[group.next++]
+          cue.route = route
+          cue.sessionType = navigator.audioSession?.type
+          cue.startedAt = time + cue.offset
+          if (group.words.length > 1) cue.endedAt = cue.startedAt + cue.duration
+          heard.push(cue)
+        }
+      }
+      sync()
+    }
+
     const played = new WeakMap()
     const start = AudioBufferSourceNode.prototype.start
     AudioBufferSourceNode.prototype.start = function (...args) {
       if (!window.__silentOutput(this.context)) throw new Error('Refusing to play through an unmuted output')
-      const pcm = this.buffer?.getChannelData(0)
-      if (pcm && phraseFor.has(this.buffer)) {
-        let energy = 0
-        for (const sample of pcm) energy += sample * sample
-        const cue = {
-          ...phraseFor.get(this.buffer), duration: this.buffer.duration, sampleRate: this.buffer.sampleRate,
-          rms: Math.sqrt(energy / pcm.length), startedAt: this.context.currentTime
-        }
-        this.addEventListener('ended', () => { cue.endedAt = this.context.currentTime }, { once: true })
-        played.set(this, cue)
-        window.fieldVoiceBuffers.push(cue)
+      const group = groups.get(this.buffer)
+      if (group) {
+        const at = this.context.currentTime
+        observe(group, () => this.context.currentTime - at, at, 'context')
+        this.addEventListener('ended', () => {
+          sync?.()
+          if (!group.stopped) group.words.at(-1).endedAt = this.context.currentTime
+        }, { once: true })
+        played.set(this, group)
       }
       return start.apply(this, args)
     }
     const stop = AudioBufferSourceNode.prototype.stop
     AudioBufferSourceNode.prototype.stop = function (...args) {
-      const cue = played.get(this)
-      if (cue) cue.stopped = true
+      const group = played.get(this)
+      if (group) {
+        group.stopped = true
+        group.words[Math.max(0, group.next - 1)].stopped = true
+        sync = null
+      }
       return stop.apply(this, args)
+    }
+    const play = HTMLAudioElement.prototype.play
+    HTMLAudioElement.prototype.play = function (...args) {
+      const group = pending
+      if (group && this.src.startsWith('blob:')) {
+        this.addEventListener('playing', () => {
+          if (!window.__silentMedia(this)) throw new Error('Unmuted test media')
+          window.lastCoachClip = this
+          window.voiceClips.push({ duration: this.duration, type: group.words[0].text })
+          if (group.next === 0)
+            observe(group, () => this.currentTime, performance.now() / 1000, 'media')
+        }, { once: true, capture: true })
+        this.addEventListener('ended', () => {
+          sync?.()
+          group.words.at(-1).endedAt = performance.now() / 1000
+        }, { once: true, capture: true })
+        const pause = this.pause
+        this.pause = function () {
+          if (!this.ended && !this.paused && group.next) {
+            group.words[group.next - 1].stopped = true
+            sync = null
+          }
+          return pause.call(this)
+        }
+      }
+      return play.apply(this, args)
     }
   })
 }

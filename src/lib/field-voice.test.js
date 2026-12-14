@@ -118,7 +118,7 @@ it('mixes one brief signal with the words and releases audio focus when stopped 
   const voice = createFieldVoice()
   await voice.enable()
   const finished = vi.fn()
-  await voice.speak('Go!', finished, { sound: 'start' })
+  await voice.speak('Go!', finished, { sound: 'start', solo: false })
   expect(audioSession.type).toBe('transient')
   expect(played).toHaveLength(1)
   await voice.speak('Rest.', finished, { sound: 'rest', solo: true })
@@ -182,4 +182,84 @@ it('discards a late worker when setup times out', async () => {
   await Promise.resolve()
   expect(synth.dispose).toHaveBeenCalledOnce()
   expect(audio.close).toHaveBeenCalledOnce()
+})
+
+it('requests one pause from the first word through Go, never during download or synthesis', async () => {
+  vi.useFakeTimers()
+  const changes = []
+  let type = 'ambient'
+  vi.stubGlobal('navigator', { audioSession: {
+    get type() { return type },
+    set type(value) { changes.push(value); type = value }
+  } })
+  const voice = createFieldVoice()
+  await voice.enable()
+  const count = ['Three.', 'Two.', 'One.', 'Go!']
+  await voice.prime(count)
+  const generated = Promise.withResolvers()
+  synth.synthesize.mockReturnValueOnce(generated.promise)
+  const briefing = voice.speak('Soft touches.', null, { continuing: true })
+  expect(changes).toEqual([])
+  generated.resolve(pcm())
+  await briefing
+  for (const text of count) {
+    expect(changes).toEqual(['transient-solo'])
+    played.at(-1).onended()
+    await vi.advanceTimersByTimeAsync(550)
+    expect(type).toBe('transient-solo')
+    await voice.speak(text, null, { continuing: text !== 'Go!' })
+  }
+  played.at(-1).onended()
+  expect(changes).toEqual(['transient-solo', 'ambient'])
+  voice.dispose()
+})
+
+it('gives music back on pause, interruption, slow preparation, disposal and start failure', async () => {
+  vi.useFakeTimers()
+  const audioSession = { type: 'auto' }
+  vi.stubGlobal('navigator', { audioSession })
+  const voice = createFieldVoice()
+  await voice.enable()
+  const play = () => voice.speak('Three.', null, { continuing: true })
+  await play()
+  voice.cancel()
+  expect(audioSession.type).toBe('auto')
+  await play()
+  played.at(-1).onended()
+  await vi.advanceTimersByTimeAsync(1300)
+  expect(audioSession.type).toBe('auto')
+  const original = audio.createBufferSource
+  audio.createBufferSource = () => ({ ...original(), start() { throw new Error('failed') } })
+  await expect(play()).rejects.toThrow('failed')
+  expect(audioSession.type).toBe('auto')
+  audio.createBufferSource = original
+  await play()
+  audio.state = 'suspended'
+  audio.onstatechange()
+  expect(audioSession.type).toBe('auto')
+  voice.dispose()
+  audio.state = 'running'
+  const another = createFieldVoice()
+  await another.enable()
+  await another.speak('Go!')
+  another.dispose()
+  expect(audioSession.type).toBe('auto')
+})
+
+it.each(['ignored', 'throws'])('tries a temporary mix if a pause request is %s', async failure => {
+  let type = 'auto'
+  vi.stubGlobal('navigator', { audioSession: {
+    get type() { return type },
+    set type(value) {
+      if (value !== 'transient-solo') type = value
+      else if (failure === 'throws') throw new Error('unsupported')
+    }
+  } })
+  const voice = createFieldVoice()
+  await voice.enable()
+  await voice.speak('One.')
+  expect(type).toBe('transient')
+  played[0].onended()
+  expect(type).toBe('auto')
+  voice.dispose()
 })

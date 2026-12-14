@@ -1,27 +1,14 @@
 import { createVoiceEngine } from './field-voice-engine.js'
 import { cueBuffer, cueDuration, levelVoice } from './voice/cue-sound.js'
+import { audioMode, createCueFocus } from './voice/audio-focus.js'
+import { playAndroidSpeech } from './voice/android-speech.js'
 
 const maxClips = 24
 
-// Request a brief mix over other audio only while this cue is playing.
-// Some phones expose the session but reject individual session types.
-function requestCueMix(solo) {
-  try {
-    const session = navigator.audioSession
-    const previous = session?.type
-    if (previous !== 'auto' && previous !== 'ambient') return
-    const requested = solo ? 'transient-solo' : 'transient'
-    session.type = requested
-    return () => {
-      try {
-        if (session.type === requested) session.type = previous
-      } catch { /* The browser may have taken ownership during an interruption. */ }
-    }
-  } catch { /* Speech also works without audio session support. */ }
-}
-
 export function createFieldVoice({ onInterrupted } = {}) {
-  let context, engine, source, restoreMix
+  let context, engine, stop, beatTimer
+  let mode = audioMode()
+  const focus = createCueFocus()
   let disposed = false
   let ready = false
   let generation = 0
@@ -29,20 +16,16 @@ export function createFieldVoice({ onInterrupted } = {}) {
   const controller = new AbortController()
   let voice = 'max'
 
-  function releaseMix() {
-    restoreMix?.()
-    restoreMix = null
+  function stopOutput() {
+    clearTimeout(beatTimer)
+    stop?.()
+    stop = null
   }
 
   function cancel() {
     generation++
-    if (source) {
-      source.onended = null
-      source.stop()
-      source.disconnect()
-      source = null
-    }
-    releaseMix()
+    stopOutput()
+    focus.release()
   }
 
   function dispose() {
@@ -122,52 +105,118 @@ export function createFieldVoice({ onInterrupted } = {}) {
     return pending
   }
 
-  async function speak(text, onEnded, { sound, maxSeconds = Infinity, shortText, solo = false, onPlay } = {}) {
-    cancel()
-    const requested = generation
+  async function speak(text, onEnded, {
+    sound, maxSeconds = Infinity, shortText, solo = true, onPlay, continuing = false, beats, onModeChange
+  } = {}) {
+    // Keep one session across an already-started briefing and its beats.
+    // An explicit cancellation always releases it immediately.
+    if (stop) focus.release()
+    stopOutput()
+    const requested = ++generation
+    const current = () => requested === generation && !disposed
     const deadline = performance.now() + maxSeconds * 1000
     const fits = speech => cueDuration(speech, sound) * 1000 <= deadline - performance.now()
-    // Leave a clean gap before the next countdown tick. Even a short prompt
-    // can arrive too late on a busy phone.
-    let speech
-    for (const line of [text, shortText]) {
-      if (!line || !fits(null)) continue
-      try {
-        speech = await clip(line)
-      } catch (error) {
-        if (requested !== generation || disposed) return
-        throw error
+    let speech, buffer
+    try {
+      if (beats) {
+        // One short media clip avoids raising the podcast volume between counts.
+        const words = await Promise.all(beats.map(word => clip(word)))
+        if (!current()) return
+        const rate = words[0].sampleRate
+        buffer = context.createBuffer(1, rate * (words.length - 1) + words.at(-1).samples.length, rate)
+        words.forEach((word, index) => buffer.copyToChannel(word.samples, 0, index * rate))
+      } else {
+        for (const line of [text, shortText]) {
+          if (!line || !fits(null)) continue
+          speech = await clip(line)
+          if (!current()) return
+          if (fits(speech)) break
+          speech = null
+        }
       }
-      if (requested !== generation || disposed) return
-      if (fits(speech)) break
-      speech = null
+    } catch (error) {
+      if (!current()) return
+      focus.release()
+      throw error
     }
     if (!ready || context.state !== 'running') throw new Error('Voice interrupted')
-    if (!speech && (!sound || !fits(null))) {
+    if (!buffer && !speech && (!sound || !fits(null))) {
+      focus.release()
       onEnded?.()
       return
     }
-    const node = context.createBufferSource()
-    node.buffer = cueBuffer(context, speech, sound)
-    node.connect(context.destination)
-    node.onended = () => {
-      node.disconnect()
-      if (source === node) {
-        source = null
-        releaseMix()
-        onEnded?.()
+    buffer ??= cueBuffer(context, speech, sound)
+    let beat = 0
+    const interrupted = () => {
+      if (!current()) return
+      cancel()
+      onInterrupted?.()
+    }
+    const started = elapsed => {
+      if (!current()) return
+      onPlay?.(beat)
+      if (!beats || !current()) return
+      // Announce each digit and authorize Go against actual media position.
+      // A blocked, paused or stalled element cannot start the clock.
+      function next() {
+        if (!current()) return
+        const remaining = (beat + 1 - elapsed()) * 1000
+        if (remaining < -500) return interrupted()
+        if (remaining <= 0) onPlay?.(++beat)
+        if (current() && beat < beats.length - 1)
+          beatTimer = setTimeout(next, Math.max(8, (beat + 1 - elapsed()) * 1000))
+      }
+      beatTimer = setTimeout(next, 1000)
+    }
+    const ended = () => {
+      if (!current()) return
+      if (beats && beat < beats.length - 1) return interrupted()
+      stop = null
+      focus.end(continuing)
+      onEnded?.()
+    }
+    const canStart = () => current() && ready && context.state === 'running' &&
+      (!Number.isFinite(deadline) || performance.now() + buffer.duration * 1000 <= deadline)
+    const playBuffer = () => {
+      if (!current()) return
+      if (!canStart()) return ended()
+      const node = context.createBufferSource()
+      node.buffer = buffer
+      node.connect(context.destination)
+      node.onended = () => { node.disconnect(); ended() }
+      stop = () => {
+        node.onended = null
+        node.stop()
+        node.disconnect()
+      }
+      if (mode === 'session' && !focus.begin(solo)) {
+        mode = 'system'
+        onModeChange?.(mode)
+      }
+      try {
+        const t = context.currentTime
+        node.start()
+        started(() => context.currentTime - t)
+      } catch (error) {
+        node.onended = null
+        node.disconnect()
+        stop = null
+        focus.release()
+        throw error
       }
     }
-    restoreMix = requestCueMix(solo)
-    try {
-      node.start()
-      source = node
-      onPlay?.()
-    } catch (error) {
-      node.disconnect()
-      releaseMix()
-      throw error
-    }
+    if (mode !== 'android') return playBuffer()
+    stop = playAndroidSpeech(buffer, {
+      started, ended, interrupted, canStart,
+      unavailable() {
+        if (!current()) return
+        // Only retry through the gesture-unlocked output before the first
+        // word. Keep the rest of this practice on that same working output.
+        mode = 'system'
+        onModeChange?.(mode)
+        try { playBuffer() } catch { interrupted() }
+      }
+    })
   }
 
   function prime(texts) {
