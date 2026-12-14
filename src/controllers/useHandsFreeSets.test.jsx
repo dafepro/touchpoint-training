@@ -11,7 +11,7 @@ const options = () => ({
   setHandsFreeSession: vi.fn(), interrupt: vi.fn(),
   phase: 'working', seconds: 30,
   row: { id: 'cones.1.left', setNumber: 1, mode: 'time', side: 'left' },
-  drill: { id: 'cones', title: 'Cone touches' }
+  drill: { id: 'cones', title: 'Cone touches', instructions: 'Keep the ball close.' }
 })
 function player() {
   return { enable: vi.fn().mockResolvedValue(), speak: vi.fn().mockResolvedValue(),
@@ -27,12 +27,12 @@ describe('spoken set control', () => {
     expect(createFieldVoice).not.toHaveBeenCalled()
     await act(() => view.result.current.toggle())
     expect(initial.setHandsFreeSession).toHaveBeenCalledWith('practice-a', 'cones')
-    expect(voice.speak).toHaveBeenCalledWith('Left foot. 30 seconds.')
+    expect(voice.speak.mock.calls[0][0]).toMatch(/Cone touches.*Left foot.*30 seconds.*Keep the ball close/i)
     view.rerender({ ...initial, seconds: 4 })
     view.rerender({ ...initial, seconds: 3 })
     view.rerender({ ...initial, seconds: 3 })
     view.rerender({ ...initial, seconds: 1 })
-    expect(voice.speak.mock.calls.map(([cue]) => cue)).toEqual(['Left foot. 30 seconds.', 'Three.'])
+    expect(voice.speak.mock.calls.map(([cue]) => cue)).toEqual([expect.stringContaining('Left foot. 30 seconds.'), 'Three.'])
     await act(() => view.result.current.toggle())
     expect(initial.setHandsFreeSession).toHaveBeenLastCalledWith(null)
     expect(initial.interrupt).not.toHaveBeenCalled()
@@ -72,22 +72,54 @@ describe('spoken set control', () => {
     expect(voice.speak).not.toHaveBeenCalled()
     expect(voice.dispose).toHaveBeenCalledOnce()
   })
-  it('disarms at a new drill, speaks the handoff, then releases the voice', async () => {
+  it('continues coaching a different drill while leaving the player in control of reps', async () => {
     const voice = player()
     createFieldVoice.mockReturnValue(voice)
     const initial = options()
     const view = renderHook(useHandsFreeSets, { initialProps: initial })
     await act(() => view.result.current.toggle())
-    view.rerender({ ...initial, phase: 'rest', drill: { id: 'wall', title: 'Wall passes' },
-      row: { id: 'wall.1', mode: 'reps' }, seconds: 10 })
-    expect(view.result.current.status).toBe('off')
-    expect(initial.setHandsFreeSession).toHaveBeenLastCalledWith(null)
-    const [cue, finishHandoff] = voice.speak.mock.lastCall
-    expect(cue).toBe('Rest. Next, Wall passes. Tap start when ready.')
+    const next = { ...initial, drill: { id: 'wall', title: 'Wall passes', instructions: 'Pass into the wall.' },
+      row: { id: 'wall.1', mode: 'reps', target: 8 }, seconds: null }
+    view.rerender({ ...next, phase: 'rest', seconds: 10 })
+    expect(view.result.current.status).toBe('on')
+    expect(initial.setHandsFreeSession).toHaveBeenLastCalledWith('practice-a', 'wall')
+    expect(voice.speak.mock.lastCall[0]).toMatch(/Rest.*Wall passes/)
+    view.rerender({ ...next, phase: 'ready' })
+    expect(voice.speak.mock.lastCall[0]).toMatch(/Tap start/i)
+    view.rerender(next)
+    expect(voice.speak.mock.lastCall[0]).toMatch(/8 reps.*Pass into the wall.*Log/)
     expect(voice.dispose).not.toHaveBeenCalled()
-    act(finishHandoff)
+    view.rerender({ ...next, phase: 'complete', saved: true, completedCount: 2, totalCount: 2, available: false })
+    const [text, end, settings] = voice.speak.mock.lastCall
+    expect(text).not.toMatch(/tap finish/i)
+    expect(settings.sound).toBe('finish')
+    act(end)
     expect(voice.dispose).toHaveBeenCalledOnce()
   })
+
+  it('lets the player stop a new drill countdown without recording work', async () => {
+    vi.useFakeTimers()
+    try {
+      const voice = player()
+      createFieldVoice.mockReturnValue(voice)
+      const initial = { ...options(), seconds: 1, completedCount: 0, startNext: vi.fn() }
+      const view = renderHook(useHandsFreeSets, { initialProps: initial })
+      await act(() => view.result.current.toggle())
+      act(() => view.result.current.setAutoAdvance(true))
+      view.rerender({ ...initial, phase: 'ready', completedCount: 1, seconds: null,
+        drill: { id: 'rolls', title: 'Ball rolls', durationSec: 30 },
+        row: { id: 'rolls.1', status: 'pending', mode: 'time' } })
+      expect(view.result.current.leadIn).toBe(15)
+      act(() => vi.advanceTimersByTime(1000))
+      expect(view.result.current.leadIn).toBe(14)
+      act(() => view.result.current.cancel())
+      act(() => vi.advanceTimersByTime(30000))
+      expect(initial.startNext).not.toHaveBeenCalled()
+      expect(view.result.current.leadIn).toBeNull()
+      expect(voice.speak.mock.lastCall[0]).toMatch(/tap start/i)
+    } finally { vi.useRealTimers() }
+  })
+
   it('stops speech immediately in help and never catches up the missed countdown on close', async () => {
     const voice = player()
     createFieldVoice.mockReturnValue(voice)
@@ -97,6 +129,6 @@ describe('spoken set control', () => {
     view.rerender({ ...initial, blocked: true, seconds: 3 })
     expect(voice.cancel).toHaveBeenCalled()
     view.rerender({ ...initial, blocked: false, paused: true, phase: 'ready', seconds: 0 })
-    expect(voice.speak.mock.calls.map(([cue]) => cue)).toEqual(['Left foot. 30 seconds.'])
+    expect(voice.speak.mock.calls.map(([cue]) => cue)).toEqual([expect.stringContaining('Left foot. 30 seconds.')])
   })
 })

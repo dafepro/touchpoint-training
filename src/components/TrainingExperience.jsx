@@ -1103,7 +1103,8 @@ function TrainingExperienceView({
             {route === 'practice' && (
               <PracticeView
                 standaloneDrill={standaloneDrill}
-                sessionId={active?.id}
+                sessionId={shown?.id}
+                finishing={!!finishingSession}
                 setHandsFreeSession={controller.setHandsFreeSession}
                 onInterruptHandsFree={active && (() => controller.command('INTERRUPT_HANDS_FREE', {}, { sessionId: active.id }))}
                 handsFreeAvailable={!!active && !readOnly && !saveFailed && !finishingSession}

@@ -81,6 +81,20 @@ describe('single-action practice entry and durable work', () => {
   })
 })
 
+it('pauses guided warm-up, free play and cooldown on an audio interruption', () => {
+  const assignment = { ...plan(), note: 'Warm up for 4 minutes. Cool down for 2 minutes.' }
+  const initial = createStartedSession(assignment, { id: 'coached', now: 1000 })
+  const warmup = act(initial, 'INTERRUPT_HANDS_FREE', 3000)
+  expect(getSessionView(validateSession(warmup), 9000).warmup).toMatchObject({ elapsedSec: 2, startedAt: null })
+  const working = act(warmup, 'START_AFTER_WARMUP', 10000)
+  const stopped = act(working, 'INTERRUPT_HANDS_FREE', 14500)
+  expect(getSessionView(validateSession(stopped), 22000)).toMatchObject({ practicePaused: true, practiceSeconds: 4.5 })
+  const cooldown = act(act(stopped, 'DONE', 23000), 'START_COOLDOWN', 24000)
+  const paused = act(cooldown, 'INTERRUPT_HANDS_FREE', 25500)
+  expect(getSessionView(validateSession(paused), 40000).cooldown).toMatchObject({ elapsedSec: 1.5, startedAt: null })
+  expect(paused.rows[0].practiceSeconds).toBe(4.5)
+})
+
 describe('the prescribed warm-up checkpoint', () => {
   const timed = { ...plan({ mode: 'time', durationSec: 30 }), note: 'Warm up for 4 minutes.' }
   const start = () => createStartedSession(timed, { id: 'warmup-attempt', now: 1000 })
