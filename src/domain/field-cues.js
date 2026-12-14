@@ -19,10 +19,3 @@ export function fieldCue(previous, current) {
     return 'count'
   return null
 }
-
-export function nextDrillPrompt(drill) {
-  const title = drill?.title?.trim() || ''
-  const pronounceable = title.length > 0 && title.length <= 55 && /[a-z]/i.test(title) &&
-    !/\S{25,}|\d{6}|https?:|www\.|[^a-z0-9 &'’().,–—-]/i.test(title)
-  return pronounceable ? `Next, ${title}. Tap start when ready.` : 'Next drill. Tap start when ready.'
-}

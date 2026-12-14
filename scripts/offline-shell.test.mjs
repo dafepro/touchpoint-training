@@ -1,7 +1,19 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { runInNewContext } from 'node:vm'
-import { offlineWorker } from './offline-shell.mjs'
+import { offlineShellPlugin, offlineWorker } from './offline-shell.mjs'
+
+test('offline installation contains both decoders without preloading either optional voice', () => {
+  const files = [
+    'assets/field-voice-worker-12345.js', 'assets/field-voice-12345.wasm',
+    'assets/index-12345.js', 'assets/neural-phrases-worker-12345.js'
+  ]
+  const bundle = Object.fromEntries(files.map(name => [name, { type: 'asset', source: name }]))
+  let script
+  offlineShellPlugin(true).generateBundle.call({ emitFile: ({ source }) => { script = source } }, {}, bundle)
+  assert.ok(script.includes(files[0]) && script.includes(files[2]))
+  assert.ok(!script.includes(files[1]) && !script.includes(files[3]))
+})
 
 function worker({
   failInstall = false,

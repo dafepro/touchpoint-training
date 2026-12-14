@@ -33,6 +33,8 @@ export default function PracticeView({
   standaloneDrill = false,
   setHandsFreeSession,
   onInterruptHandsFree,
+  onCoachAdvance,
+  audioLaunch,
   handsFreeAvailable = false,
   modalOpen = false,
   previousActual,
@@ -121,9 +123,9 @@ export default function PracticeView({
     : rest || (working && drill?.mode === 'time') ? Math.ceil(remainingSeconds) : null
   const coachAvailable = handsFreeAvailable && !!setHandsFreeSession && !reviewOnly
   const handsFree = useHandsFreeSets({
-    sessionId, setHandsFreeSession, interrupt: onInterruptHandsFree, phase: saved ? 'complete' : phase,
+    sessionId, audioLaunch, setHandsFreeSession, interrupt: onInterruptHandsFree, phase: saved ? 'complete' : phase,
     available: coachAvailable, blocked: modalOpen || showDemo || showGuide,
-    paused: coachPaused, seconds: coachSeconds, row: sets[currentSetIndex], drill, startNext: onPrimary,
+    paused: coachPaused, seconds: coachSeconds, row: sets[currentSetIndex], drill, advance: onCoachAdvance,
     practiceSeconds, totalSeconds, warmup, cooldown, handledWarmupCue, assignment, standaloneDrill, drillIndex,
     drillCount: count, finalRow, saved, saveError, finishing,
     completedCount: saved ? completedCount : sessionRows.filter(row => row.status === 'done').length,
@@ -226,7 +228,6 @@ export default function PracticeView({
       onOpen={handsFree.status === 'on' ? pauseForHelp : undefined}
       spoken={handsFree.status === 'on'}
       coach={coach}
-      hasTimedDrills={count > 1 && assignment?.drills.some(item => item.mode === 'time')}
       phase={phase}
       paused={coachPaused}
       seconds={coachSeconds || 0}
@@ -320,13 +321,14 @@ export default function PracticeView({
             {freeDrill ? 'Self-paced' : drill.mode === 'watch' ? 'Video review' : prescriptionLabel(drill)}
           </strong>
           {!rest && !freeDrill && drill.mode !== 'watch' && drill.restSec != null && <span>{drill.restSec}s rest</span>}
+          {freeDrill && handsFree.round && !rest && <span>1 min round</span>}
           {sets[currentSetIndex]?.side && (
             <span className="qt-current-foot">
               {sets[currentSetIndex].side === 'left' ? 'Left foot' : 'Right foot'}
             </span>
           )}
           <Badge tone={rest ? 'rest' : working ? 'active' : 'neutral'}>
-            {rest
+            {handsFree.preparing ? 'Get ready' : rest
               ? restPaused
                 ? 'Rest paused'
                 : 'Rest'

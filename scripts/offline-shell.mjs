@@ -56,7 +56,9 @@ export function offlineShellPlugin(enabled) {
         ([name]) =>
           name === 'index.html' ||
           name === 'source.html' ||
-          /^assets\/[a-zA-Z0-9_-]+\.(js|css|woff2|svg|png)$/.test(name)
+          // The page caches the optional phrase dictionary on voice opt-in.
+          (/^assets\/[a-zA-Z0-9_-]+\.(js|css|woff2|svg|png)$/.test(name) &&
+            !/^assets\/neural-phrases-[a-zA-Z0-9_-]+\.js$/.test(name))
       )
       const paths = [
         ...entries.map(([name]) => `/${name}`),

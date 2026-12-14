@@ -302,6 +302,8 @@
   font-size: clamp(42px, 11vw, 52px);
 }
 .qt-workout-controls[data-layout="playbook"][data-athletic] .qt-count-stepper label > span {
+  margin-top: 5px;
+  font-size: 11px;
   color: #c3cdbf;
 }
 .qt-workout-controls[data-layout="playbook"][data-athletic] .qt-control-play {
@@ -394,4 +396,41 @@
 .pb-hands-free[aria-pressed='true'] .pb-hands-free-switch i { transform: translateX(12px); }
 @media (prefers-reduced-motion: reduce) {
   .pb-hands-free-switch, .pb-hands-free-switch i { transition: none; }
+}
+
+/* Listen, count in and move share one fixed-height timer row. */
+.qt-workout-controls[data-layout="playbook"] .qt-control-row[data-automatic] {
+  grid-template-columns: 64px minmax(0, 1fr);
+}
+.qt-workout-controls[data-layout="playbook"] .pb-coach-lead {
+  background: #29342a;
+  color: #fffdf6;
+}
+.qt-workout-controls[data-layout="playbook"] .pb-coach-lead :is(.qt-control-caption, .qt-control-measure strong) {
+  color: #f8f6eb;
+}
+.qt-workout-controls[data-layout="playbook"] .pb-coach-lead .qt-control-measure > span {
+  color: #e5ebd7;
+  font-size: 13px;
+  font-weight: 600;
+}
+.qt-workout-controls[data-layout="playbook"] .pb-coach-lead .qt-control-measure .pb-beat,
+.qt-workout-controls[data-layout="playbook"][data-coach-stage="go"] .qt-control-caption {
+  color: #d0f878;
+}
+.qt-workout-controls[data-layout="playbook"][data-coach-stage="go"] .qt-control-top {
+  background: #25462d;
+}
+.qt-workout-controls[data-layout="playbook"][data-coach-stage="go"] .qt-control-measure strong {
+  color: #fffdf6;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pb-beat, [data-coach-stage="go"] .qt-control-caption {
+    animation: pb-count-in 250ms ease-out;
+    transform-origin: left center;
+  }
+  @keyframes pb-count-in {
+    from { transform: scale(.84); opacity: .5; }
+    to { transform: scale(1); opacity: 1; }
+  }
 }

@@ -65,7 +65,7 @@ export function createFieldVoice({ onInterrupted } = {}) {
     let timeout
     try {
       const unlock = context.resume()
-      const loaded = createVoiceEngine().then((result) => {
+      const loaded = createVoiceEngine(context).then((result) => {
         if (disposed) result.dispose()
         else engine = result
       })
@@ -105,7 +105,7 @@ export function createFieldVoice({ onInterrupted } = {}) {
     return pending
   }
 
-  async function speak(text, onEnded, { sound, maxSeconds = Infinity, shortText, solo = false } = {}) {
+  async function speak(text, onEnded, { sound, maxSeconds = Infinity, shortText, solo = false, onPlay } = {}) {
     cancel()
     const requested = generation
     const deadline = performance.now() + maxSeconds * 1000
@@ -145,6 +145,7 @@ export function createFieldVoice({ onInterrupted } = {}) {
     try {
       node.start()
       source = node
+      onPlay?.()
     } catch (error) {
       node.disconnect()
       releaseMix()
@@ -157,4 +158,32 @@ export function createFieldVoice({ onInterrupted } = {}) {
   }
 
   return { enable, speak, prime, cancel, dispose }
+}
+
+// Start the audio context inside the original Start with audio gesture, before
+// the asynchronous session write and route change. Exactly one runner may
+// claim it. A navigation failure must neither start work nor leave audio open.
+export function launchCoach(onSettled) {
+  const launch = {}
+  const player = createFieldVoice({ onInterrupted: () => launch.interrupt?.() })
+  const ready = player.enable().then(() => true, () => false)
+  let pending = true
+  const expire = () => {
+    if (pending) player.dispose()
+    pending = false
+    clearTimeout(timeout)
+    document.removeEventListener('visibilitychange', expire)
+    onSettled?.()
+  }
+  const timeout = setTimeout(expire, 30000)
+  document.addEventListener('visibilitychange', expire)
+  launch.dispose = expire
+  launch.take = onInterrupted => {
+    if (!pending) return null
+    pending = false
+    expire()
+    launch.interrupt = onInterrupted
+    return { player, ready }
+  }
+  return launch
 }

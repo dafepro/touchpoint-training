@@ -1,8 +1,37 @@
 import voiceUrl from './voice/field-voice.wasm?url'
+import { createNeuralCoach } from './voice/neural-coach.js'
 import { fetchVoicePack } from './voice-pack-cache.js'
 
-// The model is fetched only when a player explicitly turns voice on.
-export function createVoiceEngine() {
+// Only explicit opt-in loads the dictionary. An unrecognized instruction, a
+// failed MP3 decode or a missing pack can use the local synthesizer instead.
+export async function createVoiceEngine(context) {
+  let closed = false
+  let fallback
+  const neural = await createNeuralCoach(context).catch(() => null)
+  const local = () => fallback ??= createFliteEngine()
+  if (!neural) await local()
+
+  async function synthesize(text) {
+    if (closed) throw new Error('Voice unavailable')
+    const clip = await neural?.(text).catch(() => null)
+    if (closed) throw new Error('Voice unavailable')
+    const speech = clip || await local().then(engine => engine.synthesize(text))
+    const source = clip ? 'neural' : 'flite'
+    // Keep attribution attached through gain adjustment and Web Audio copies.
+    Object.defineProperty(speech.samples, 'coachPhrase', { value: { text, source } })
+    return { ...speech, source }
+  }
+
+  function dispose() {
+    if (closed) return
+    closed = true
+    fallback?.then(engine => engine.dispose(), () => {})
+  }
+
+  return { synthesize, dispose }
+}
+
+function createFliteEngine() {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./field-voice-worker.js', import.meta.url), { type: 'module' })
     const pending = new Map()

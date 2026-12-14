@@ -4,7 +4,7 @@ import Icon from './Icon.jsx'
 import Dialog from './Dialog.jsx'
 import { fieldCue } from '../domain/field-cues.js'
 
-export default function FieldControls({ large, onLarge, onOpen, spoken = false, coach, hasTimedDrills, phase, paused, seconds, countdown, identity, active }) {
+export default function FieldControls({ large, onLarge, onOpen, spoken = false, coach, phase, paused, seconds, countdown, identity, active }) {
   const [open, setOpen] = useState(false)
   const [sound, setSound] = useState(false)
   const [audioStatus, setAudioStatus] = useState('Sound off')
@@ -165,11 +165,6 @@ export default function FieldControls({ large, onLarge, onOpen, spoken = false, 
             >
               <Icon name="expand" /> Large display
             </button>}
-            {spoken && coach && hasTimedDrills && (
-              <button type="button" aria-label="Auto-start timed drills" aria-pressed={coach.autoAdvance} onClick={() => coach.setAutoAdvance(!coach.autoAdvance)}>
-                <Icon name="forward" /> Auto-start timed drills
-              </button>
-            )}
             {spoken && coach && navigator.audioSession?.type && (
               <button type="button" aria-label="Pause music for cues" aria-pressed={coach.solo} onClick={() => coach.setSolo(!coach.solo)}>
                 <Icon name="volume" /> Pause music for cues
@@ -214,8 +209,8 @@ export default function FieldControls({ large, onLarge, onOpen, spoken = false, 
           </p>
           {spoken ? (
             <>
-              <p>Keep the app open. Timed sets run automatically. Count your reps and tap Log.</p>
-              {hasTimedDrills && <p>Auto-start gives you 15 seconds to get ready for a new timed drill. Tap Wait for me for more time.</p>}
+              <p>Listen first. Your timer starts on Go. Timed sets and rest run automatically. Tap Done for reps.</p>
+              <p>Keep the app open. The coach gives self-paced drills one minute each.</p>
               {coach?.solo && <p>Your phone and music app decide whether playback pauses or gets quieter.</p>}
             </>
           ) : sound && <p>Keep this page visible for sound.</p>}

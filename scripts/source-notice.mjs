@@ -16,7 +16,7 @@ export function sourceNotice(revision = 'local') {
 <p>Based on <a href="https://github.com/dafepro/openGym">Uplift</a>, a fork of <a href="https://github.com/DuarteSantos8/openGym">openGym</a> by Duarte Santos.</p>
 <p><a href="/licenses/AGPL-3.0.txt">GNU AGPL license</a></p>
 <details><summary>On-device field voice credits and licenses</summary>
-<p>CMU Flite and its US English SLT voice generate optional timed-set cues on this device.</p>
+<p>The English coach uses prerecorded speech generated with Kokoro-82M (af_heart, Apache 2.0). CMU Flite and its US English SLT voice handle new phrases on this device.</p>
 <p>${voiceNotice.trim().replace(/\n(?:[ \t]*\n)+/g, '</p><p>')}</p></details>
 <p>Application revision: <code>${ref}</code>. Private family content and access credentials are not part of this public code release.</p>
 </main></html>\n`

@@ -10,6 +10,14 @@ import {
 import { transitionView } from '../lib/motion.js'
 import { createObservedClock } from './observed-clock.js'
 
+function clockAnchor(session) {
+  if (!session) return null
+  if (session.timer && !session.timer.paused && session.phase !== 'review') return session.timer.deadline
+  const interval = session.warmup || session.cooldown || session.practiceTimer
+  if (interval?.startedAt == null || interval.paused) return null
+  return interval.startedAt - (interval.elapsedSec ?? interval.elapsedBefore) * 1000
+}
+
 // One durable controller lives above the routes. Views never own work clocks or writes.
 export default function useTrainingController({ databaseName, suspended = false }) {
   const repository = useMemo(() => createTrainingRepository({ name: databaseName }), [databaseName])
@@ -21,8 +29,11 @@ export default function useTrainingController({ databaseName, suspended = false 
   const saveFailure = useRef(null)
   // Voice readiness and user activation belong to this mounted runner only.
   const handsFree = useRef(null)
+  const [guidedId, setGuidedId] = useState(null)
   const setHandsFreeSession = useCallback((sessionId, drillId) => {
-    handsFree.current = sessionId ? { sessionId, drillId, since: clock.now() } : null
+    const since = clock.now()
+    handsFree.current = sessionId ? { sessionId, drillId, since, observedAt: since } : null
+    setGuidedId(sessionId)
   }, [clock])
   const [ready, setReady] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -44,7 +55,7 @@ export default function useTrainingController({ databaseName, suspended = false 
         setProgress(next)
         setNow(clock.now())
       }
-      const leavingWarmup = before?.phase === 'warmup' && after?.phase === 'working'
+      const leavingWarmup = before?.phase === 'warmup' && ['ready', 'working'].includes(after?.phase)
       if (before?.id === after?.id && oldIndex >= 0 && newIndex >= 0 && (oldIndex !== newIndex || leavingWarmup))
         transitionView(update, newIndex < oldIndex ? 'back' : 'forward', '.qt-drill-card')
       else update()
@@ -105,6 +116,7 @@ export default function useTrainingController({ databaseName, suspended = false 
     (type, fields = {}, owner) => {
       const active = current.current.activeSession
       if (!active) return Promise.resolve(null)
+      const requestedGuide = handsFree.current
       const input = {
         type,
         id: crypto.randomUUID(),
@@ -113,13 +125,32 @@ export default function useTrainingController({ databaseName, suspended = false 
         ...fields
       }
       if (owner && 'rowId' in owner) input.rowId = owner.rowId
+      // Hide/audio-loss handlers disarm immediately after requesting pause.
+      // Keep the last observation for that pause, never for a future start.
+      if (type === 'INTERRUPT_HANDS_FREE' && !fields.enabling && requestedGuide?.sessionId === active.id) {
+        input.handsFreeSince = requestedGuide.since
+        input.handsFreeObservedAt = requestedGuide.observedAt
+      }
       return change((state) => {
         if (!state.activeSession) return state
         const guide = handsFree.current
-        if (type === 'TICK' && guide?.sessionId === state.activeSession.id && input.now >= guide.since &&
+        const automatic = type === 'ADVANCE_HANDS_FREE'
+        // A queued instruction can outlive the dialog, pause or voice that
+        // scheduled it. Only this mounted coach may start or save a row.
+        if (automatic && (requestedGuide !== guide || active !== state.activeSession)) return state
+        if ((automatic || ['TICK', 'START_AFTER_WARMUP', 'START_AFTER_REST'].includes(type)) &&
+          guide?.sessionId === state.activeSession.id && input.now >= guide.since &&
           !saveFailure.current && document.visibilityState === 'visible' && !document.querySelector('dialog[open]')) {
           const row = state.activeSession.rows.find(item => item.id === state.activeSession.currentRowId)
-          if (guide.drillId === row?.drillId) input.handsFreeSince = guide.since
+          if (!row || guide.drillId === row.drillId) {
+            input.handsFreeSince = guide.since
+            input.handsFreeObservedAt = guide.observedAt
+            if (type === 'TICK') guide.observedAt = input.now
+          }
+        }
+        if (type === 'CLOCK_CHANGE' && guide?.sessionId === state.activeSession.id) {
+          guide.since = input.now
+          guide.observedAt = input.now
         }
         const session = reduceSession(state.activeSession, input)
         if (session === state.activeSession) return state
@@ -226,15 +257,6 @@ export default function useTrainingController({ databaseName, suspended = false 
       void command(check.clockChanged ? 'CLOCK_CHANGE' : 'RECONCILE', check)
     }
     reconcile()
-    const refresh = () => {
-      setNow(clock.now())
-      if (document.visibilityState === 'visible') {
-        const check = clock.reconcileTime(current.current.activeSession)
-        if (check.clockChanged || current.current.activeSession?.timer)
-          void command(check.clockChanged ? 'CLOCK_CHANGE' : 'TICK', check)
-      }
-    }
-    const interval = window.setInterval(refresh, 1000)
     const visibility = () => {
       setNow(clock.now())
       if (document.visibilityState === 'hidden') void command('BACKGROUND')
@@ -246,13 +268,40 @@ export default function useTrainingController({ databaseName, suspended = false 
     document.addEventListener('visibilitychange', visibility)
     window.addEventListener('pagehide', pageHide)
     return () => {
-      clearInterval(interval)
       document.removeEventListener('visibilitychange', visibility)
       window.removeEventListener('pagehide', pageHide)
     }
   }, [clock, command, ready, readOnly, suspended])
 
-  const start = (assignment, origin, coachAssignmentId) =>
+  // Align displayed seconds and spoken ticks to Go, even after resuming a
+  // partially worked set. A page-wide interval can run nearly a second late.
+  const anchor = clockAnchor(progress.activeSession)
+  useEffect(() => {
+    if (!ready || readOnly || suspended) return
+    let timeout
+    const schedule = () => {
+      const offset = anchor == null ? 0 : ((anchor - clock.now()) % 1000 + 1000) % 1000
+      timeout = window.setTimeout(refresh, Math.ceil(offset || 1000))
+    }
+    const refresh = () => {
+      if (document.visibilityState === 'visible') {
+        const active = current.current.activeSession
+        const check = clock.reconcileTime(active)
+        const interval = active?.warmup || active?.cooldown || active?.practiceTimer
+        const observing = handsFree.current && interval?.startedAt != null && !interval.paused
+        if (check.clockChanged && observing)
+          void command('INTERRUPT_HANDS_FREE', { now: Math.max(interval.startedAt, handsFree.current.observedAt) })
+        if (check.clockChanged || active?.timer || observing)
+          void command(check.clockChanged ? 'CLOCK_CHANGE' : 'TICK', check)
+        setNow(check.now)
+      }
+      schedule()
+    }
+    schedule()
+    return () => clearTimeout(timeout)
+  }, [anchor, clock, command, ready, readOnly, suspended])
+
+  const start = (assignment, origin, coachAssignmentId, audioLaunch = false) =>
     change((state) => {
       if (state.activeSession)
         throw new Error('A practice is already in progress. Resume or finish it before starting another.')
@@ -262,6 +311,7 @@ export default function useTrainingController({ databaseName, suspended = false 
           ...createStartedSession(assignment, {
             id: crypto.randomUUID(),
             now: clock.now(),
+            audioLaunch,
             commandId: crypto.randomUUID()
           }),
           origin,
@@ -342,6 +392,7 @@ export default function useTrainingController({ databaseName, suspended = false 
     saveFailed: !!saveFailure.current,
     readOnly,
     command,
+    handsFreeActive: !!active && guidedId === active.id,
     setHandsFreeSession,
     start,
     resume,

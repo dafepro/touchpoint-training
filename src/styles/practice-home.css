@@ -371,3 +371,33 @@ button.pb-find-more {
 /* Keep the next filter and the selection count under the same tap targets as results narrow. */
 .pb-picker-dialog .qt-dialog-inner { height: min(86dvh, 720px); }
 .pb-picker-dialog .qt-dialog-body { flex: 1; }
+
+button.pb-audio-start {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 46px;
+  padding: 8px 4px;
+  border-radius: 7px;
+  color: #36523b;
+  background: #eaf0df;
+  font: 650 14px/1.25 var(--qt-body);
+}
+.pb-home .pb-home-start-options[data-coached="home"] > .pb-find-more {
+  grid-column: 2;
+  grid-row: 2;
+  justify-self: center;
+}
+.pb-home .pb-home-start-options[data-coached="home"] > .pb-audio-start {
+  grid-row: 2;
+  color: var(--qt-link);
+  background: transparent;
+  padding-inline: 0;
+}
+.pb-home-start-options[data-coached="single"] { margin-top: 16px; }
+.pb-home-start-options[data-coached="single"] > button { min-width: 0; margin: 0; font-size: 14px; padding-inline: 6px; }
+@media (max-width: 360px) {
+  .pb-home-start-options[data-coached] > button:is(.pb-audio-start, .pb-find-more) { font-size: 13px; }
+  .pb-home-start-options[data-coached] > button:is(.pb-audio-start, .pb-find-more) > svg { display: none; }
+}

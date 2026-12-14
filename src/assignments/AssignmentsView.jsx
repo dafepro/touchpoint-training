@@ -165,7 +165,9 @@ function PracticeAssignment({
       {!coach && record.status === 'accepted' && (
         <>
           {!completion && (
-            <HomePracticeActions alternative={alternative}>
+            <HomePracticeActions alternative={alternative}
+              onStartAudio={!activeSession && !isVideoReview(record.practice) && onStart
+                ? () => onStart(record.practice, record.id, true) : undefined} disabled={busy || disabled}>
               <Button
                 className="pb-assignment-start"
                 icon="play"

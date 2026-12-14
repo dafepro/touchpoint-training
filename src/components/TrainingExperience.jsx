@@ -1,3 +1,4 @@
+import { launchCoach } from '../lib/field-voice.js'
 import { lastPracticeActual } from '../domain/player-history.js'
 import { homeContinuation, isUnfinishedSession } from '../domain/practice-continuation.js'
 import AssignmentsView from '../assignments/AssignmentsView.jsx'
@@ -120,6 +121,8 @@ function TrainingExperienceView({
   const [workspaceOrigin, setWorkspaceOrigin] = useState({ route: 'today', workspace: 'library' })
   const [previewAssignment, setPreviewAssignment] = useState(null)
   const [starting, setStarting] = useState(false)
+  const audioLaunch = useRef(null)
+  useEffect(() => () => audioLaunch.current?.dispose(), [])
   const [recordPending, setRecordPending] = useState(false)
   const recording = useRef(false)
   const [ownAdding, setOwnAdding] = useState(false)
@@ -463,7 +466,7 @@ function TrainingExperienceView({
     setActualDraft(draft => draft?.key === inputKey ? draft : null)
   }, [inputKey])
 
-  const begin = async (assignment, origin = 'personal', coachAssignmentId) => {
+  const begin = async (assignment, origin = 'personal', coachAssignmentId, withAudio = false) => {
     if (readOnly || starting) return
     setMessage('')
     if (active) {
@@ -471,20 +474,29 @@ function TrainingExperienceView({
       return
     }
     setStarting(true)
+    const launch = withAudio ? launchCoach(() => {
+      if (audioLaunch.current === launch) audioLaunch.current = null
+    }) : null
     try {
-      const next = await controller.start(assignment, origin, coachAssignmentId)
-      if (next?.activeSession) openRunner()
+      const next = await controller.start(assignment, origin, coachAssignmentId, !!launch)
+      if (next?.activeSession) {
+        audioLaunch.current = launch && Object.assign(launch, { sessionId: next.activeSession.id })
+        openRunner()
+      }
     } finally {
+      if (launch && audioLaunch.current !== launch) launch.dispose()
       setStarting(false)
     }
   }
   const owner = active ? { sessionId: active.id, rowId: active.currentRowId } : null
   const send = (type, fields) => controller.command(type, fields, owner)
-  const finishSession = async (session, sessionView, saveForLater = false) => {
-    if (!session) return
+  const finishSession = async (session, sessionView, saveForLater = false, coach = null) => {
+    if (!session) return false
     const sessionId = session.id
     setFinishingSession({ session, view: sessionView })
-    const next = await controller.command('FINISH', { saveForLater }, { sessionId })
+    const next = coach
+      ? await controller.command('ADVANCE_HANDS_FREE', coach, { sessionId, rowId: session.currentRowId })
+      : await controller.command('FINISH', { saveForLater }, { sessionId })
     const result = next?.sessions.find((item) => item.id === sessionId)
     if (saveForLater && isUnfinishedSession(result) && result.origin !== 'single-drill' && !isVideoReview(result.assignment)) {
       setFinished(null)
@@ -500,8 +512,18 @@ function TrainingExperienceView({
         navigate('practice')
       })
     else setFinishingSession(null)
+    return !!result
   }
   const finish = () => finishSession(active, view)
+  const advanceCoach = async ({ roundComplete = false } = {}) => {
+    if (!active || readOnly || saveFailed || finishingSession || dialog) return false
+    const coach = { expectedPhase: active.phase, roundComplete }
+    if (active.phase === 'complete' || active.cooldown?.startedAt != null) {
+      if (recording.current) return false
+      return finishSession(active, view, false, coach)
+    }
+    return !!(await send('ADVANCE_HANDS_FREE', coach))
+  }
   const recordWork = async (type, fields = {}) => {
     if (!active || recording.current) return
     const requestOwner = { sessionId: active.id, rowId: active.currentRowId }
@@ -510,8 +532,8 @@ function TrainingExperienceView({
     try {
       const next = await controller.command(type, fields, requestOwner)
       const recorded = next?.activeSession
-      // Only the player's explicit record action can save a final row. Timer
-      // reconciliation must never mark a session complete on its own.
+      // Explicit logging saves immediately. A coached countdown has a
+      // separate, foreground-only completion path through advanceCoach.
       if (
         ['DONE', 'CONFIRM_REVIEW'].includes(type) &&
         recorded?.id === requestOwner.sessionId &&
@@ -685,7 +707,10 @@ function TrainingExperienceView({
       return
     void recordWork('SELECT_DRILL', { drillId })
   }
-  const phaseAnnouncement = route !== 'practice' ? '' : view?.phase === 'cooldown' ? 'All sets recorded. Cooldown is next.' : view?.phase === 'warmup' ? 'Warm-up before the first drill.' : view
+  const phaseAnnouncement = route !== 'practice' ? ''
+    : controller.handsFreeActive && view?.phase === 'ready' ? `${view.drill.title}. Ready.`
+    : controller.handsFreeActive && view?.phase === 'complete' ? 'All sets recorded.'
+    : view?.phase === 'cooldown' ? 'All sets recorded. Cooldown is next.' : view?.phase === 'warmup' ? 'Warm-up before the first drill.' : view
     ? `${view.drill?.title || (standaloneDrill ? 'Drill' : 'Practice')}: ${view.phase === 'review' ? (view.observedExpiry ? 'Timer finished. Ready to log this set.' : 'Timer interrupted. Check the seconds you worked.') : view.phase === 'rest' ? (active.timer?.paused ? 'Rest paused.' : 'Rest started.') : view.phase === 'ready' ? (reviewOnly ? 'Ready to review this video.' : standaloneDrill && selfPaced ? 'Ready to start the drill.' : selfPaced ? 'Ready. Start the next drill when you are ready.' : 'Ready. Start the next set when you are ready.') : view.phase === 'complete' ? (reviewOnly ? 'All videos reviewed. Save your review.' : standaloneDrill ? 'Drill complete. Finish to save your work.' : selfPaced ? 'All drills practiced. Finish to save the session.' : 'All sets recorded. Finish to save the session.') : selfPaced ? 'Drill started.' : 'Set started.'}`
     : ''
 
@@ -782,7 +807,7 @@ function TrainingExperienceView({
                       onContinueSession={openAttempt}
                       onResume={resumePractice}
                       disabled={readOnly || starting}
-                      onStart={(practice, id) => begin(practice, 'assigned', id)}
+                      onStart={(practice, id, withAudio) => begin(practice, 'assigned', id, withAudio)}
                       fallback={
                         <TodayView
                           compact
@@ -794,6 +819,7 @@ function TrainingExperienceView({
                           sample={sample}
                           disabled={readOnly || starting}
                           onStart={readOnly ? undefined : () => begin(currentAssignment, 'featured')}
+                          onStartAudio={() => begin(currentAssignment, 'featured', undefined, true)}
                           onResume={resumePractice}
                           onOpenDrill={previewDrill}
                           onWatchDrill={watchDrill}
@@ -1031,6 +1057,9 @@ function TrainingExperienceView({
                   <TodayView
                     assignment={shared.assignment}
                     kind="shared"
+                    onStartAudio={() => {
+                      if (keepPractice(shared.assignment)) void begin(shared.assignment, 'shared', undefined, true)
+                    }}
                     activeSession={active}
                     disabled={readOnly || starting}
                     onStart={
@@ -1076,7 +1105,7 @@ function TrainingExperienceView({
                 coach={route === 'assignments-coach'}
                 practices={catalog.assignments}
                 sessions={progress.sessions}
-                onStart={(practice, id) => begin(practice, 'assigned', id)}
+                onStart={(practice, id, withAudio) => begin(practice, 'assigned', id, withAudio)}
               />
             )}
             {route === 'history' && (
@@ -1106,7 +1135,10 @@ function TrainingExperienceView({
                 sessionId={shown?.id}
                 finishing={!!finishingSession}
                 setHandsFreeSession={controller.setHandsFreeSession}
-                onInterruptHandsFree={active && (() => controller.command('INTERRUPT_HANDS_FREE', {}, { sessionId: active.id }))}
+                onCoachAdvance={advanceCoach}
+                audioLaunch={shown?.id === audioLaunch.current?.sessionId ? audioLaunch.current : null}
+                onInterruptHandsFree={active && (({ enabling = false } = {}) =>
+                  controller.command('INTERRUPT_HANDS_FREE', { enabling }, { sessionId: active.id }))}
                 handsFreeAvailable={!!active && !readOnly && !saveFailed && !finishingSession}
                 modalOpen={!!dialog}
                 previousActual={previousActual}
