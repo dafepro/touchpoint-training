@@ -112,16 +112,47 @@ describe('local Kitten speech', () => {
     expect(session.run).not.toHaveBeenCalled()
   })
 
-  it('releases tensor memory on failure, refuses silence and stops accepting work after disposal', async () => {
+  it('recovers one failed model run before returning the first instruction', async () => {
     const { synthesize, tensors, session, dispose } = await setup()
     session.run.mockRejectedValueOnce(new Error('Device unavailable'))
-    await expect(synthesize('walk', 'max')).rejects.toThrow('Device unavailable')
+    const result = await synthesize('walk', 'max')
+    expect(result.samples.some(n => n !== 0)).toBe(true)
+    expect(session.run).toHaveBeenCalledTimes(2)
     for (const tensor of tensors) expect(tensor.dispose).toHaveBeenCalledOnce()
-    session.run.mockImplementationOnce(async ({ input_ids }) => ({
+    await dispose()
+  })
+
+  it('retries only the failed part and shares one retry across a long instruction', async () => {
+    const { synthesize, session, phrases } = await setup()
+    const run = session.run.getMockImplementation()
+    const fail = () => Promise.reject(new Error('No samples'))
+    session.run.mockImplementationOnce(run).mockImplementationOnce(fail)
+      .mockImplementationOnce(run).mockImplementationOnce(fail)
+    await expect(synthesize('slow touches. '.repeat(31), 'max')).rejects.toThrow('No samples')
+    expect(session.run).toHaveBeenCalledTimes(4)
+    expect(phrases).toHaveLength(2)
+    expect(session.run.mock.calls[1][0].input_ids.data).toEqual(session.run.mock.calls[2][0].input_ids.data)
+  })
+
+  it('does not retry if disposed during generation', async () => {
+    const { synthesize, session, dispose } = await setup()
+    session.run.mockImplementationOnce(async () => {
+      await dispose()
+      throw new Error('Stopped')
+    })
+    await expect(synthesize('Go!', 'max')).rejects.toThrow('Stopped')
+    expect(session.run).toHaveBeenCalledOnce()
+  })
+
+  it('releases tensor memory on failure, refuses persistent silence and stops accepting work after disposal', async () => {
+    const { synthesize, tensors, session, dispose } = await setup()
+    session.run.mockImplementation(async ({ input_ids }) => ({
       waveform: { data: new Float32Array(1000), dispose: vi.fn() },
       durations: { data: new BigInt64Array(input_ids.data.length).fill(1n), dispose: vi.fn() }
     }))
     await expect(synthesize('walk', 'max')).rejects.toThrow('Invalid voice samples')
+    expect(session.run).toHaveBeenCalledTimes(2)
+    for (const tensor of tensors) expect(tensor.dispose).toHaveBeenCalledOnce()
     await dispose()
     await dispose()
     expect(session.release).toHaveBeenCalledOnce()

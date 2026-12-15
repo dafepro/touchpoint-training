@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { describe, expect, it, vi, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
 import FieldControls from './FieldControls.jsx'
 import AudioCoach, { CoachLead } from './AudioCoach.jsx'
 import { getCoachVoice, saveCoachVoice } from '../lib/coach-voices.js'
@@ -9,6 +9,7 @@ import { fieldCue } from '../domain/field-cues.js'
 const state = { phase: 'working', paused: false, visible: true, countdown: true, seconds: 4, identity: 'set1' }
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 describe('field cues', () => {
@@ -213,6 +214,30 @@ describe('hands-free field settings', () => {
     expect(getCoachVoice()).toBe('max')
     expect(saveCoachVoice('danny')).toBe(false)
   })
+  it('labels a slow cue without claiming it is playing or flashing on quick cues', () => {
+    vi.useFakeTimers()
+    const controls = (waiting, speaking) => {
+      const coach = { status: 'on', voice: 'max', stage: 'listen', waiting, speaking }
+      return <><AudioCoach coach={coach} timed /><CoachLead coach={coach} seconds={45} /></>
+    }
+    const view = render(controls(true, false))
+    expect(screen.getByText('Wait for Go')).toBeTruthy()
+    act(() => vi.advanceTimersByTime(399))
+    expect(screen.queryByText('Preparing…')).toBeNull()
+    act(() => vi.advanceTimersByTime(1))
+    expect(screen.getByText('Preparing…')).toBeTruthy()
+    expect(view.container.querySelector('[data-speaking]')).toBeNull()
+    expect(screen.getByText('0:45')).toBeTruthy()
+    view.rerender(controls(false, true))
+    expect(screen.getByText('Listen · Timer stopped')).toBeTruthy()
+    expect(view.container.querySelector('[data-speaking]')).toBeTruthy()
+    expect(screen.getByText('Auto')).toBeTruthy()
+    view.rerender(controls(true, false))
+    view.rerender(controls(false, false))
+    act(() => vi.advanceTimersByTime(1000))
+    expect(screen.queryByText('Preparing…')).toBeNull()
+  })
+
   it('names the loading voice, keeps the full target visible and allows cancellation', () => {
     const coach = { status: 'loading', voice: 'serena', toggle: vi.fn() }
     render(<><AudioCoach coach={coach} timed /><CoachLead coach={coach} seconds={30} /></>)

@@ -25,7 +25,7 @@ export default function useHandsFreeSets(options) {
   const engine = useRef(null)
   const previous = useRef(null)
   const [status, setStatus] = useState('off')
-  const [speaking, setSpeaking] = useState(false)
+  const [delivery, setDelivery] = useState(null)
   const [solo, chooseSolo] = useState(pauseDuringSpeech)
   const [output, setOutput] = useState(audioMode)
   const [stage, setStage] = useState(null)
@@ -53,7 +53,7 @@ export default function useHandsFreeSets(options) {
     voice.player.cancel()
     voice.busy = false
     voice.preparing = false
-    setSpeaking(false)
+    setDelivery(null)
     setStage(null)
   }
 
@@ -118,18 +118,22 @@ export default function useHandsFreeSets(options) {
     const token = ++voice.sequence
     const active = () => engine.current === voice && token === voice.sequence
     voice.busy = true
-    setSpeaking(true)
+    setDelivery('pending')
     const ended = () => {
       if (!active()) return
       voice.busy = false
-      setSpeaking(false)
+      setDelivery(null)
       onEnd?.()
     }
     void voice.player.speak(cue.text, ended, {
       sound: cue.sound, shortText: cue.shortText, maxSeconds: budget, solo,
       continuing, beats,
       onModeChange: mode => { if (active()) setOutput(mode) },
-      onPlay: offset => { if (active()) onPlay?.(offset) }
+      onPlay: offset => {
+        if (!active()) return
+        setDelivery('playing')
+        onPlay?.(offset)
+      }
     }).catch(() => {
       if (active()) release('error', true)
     })
@@ -211,6 +215,9 @@ export default function useHandsFreeSets(options) {
     // Generate the count while the instructions play. Never start a slow,
     // uneven countdown or fill gaps with a different voice.
     beatsReady = voice.player.prime?.(startCues(state))
+    // Use the warm-up itself to prepare the first drill. The optional line
+    // must never delay the warm-up countdown or start playback on its own.
+    if (state.phase === 'warmup') voice.player.prime?.(upcomingCoachLines(state))
   }
 
   function replay() {
@@ -307,7 +314,8 @@ export default function useHandsFreeSets(options) {
     options.cooldown?.begun, wholeElapsed])
 
   return {
-    status, toggle, cancel, replay, speaking, solo, setSolo, stage, round,
+    status, toggle, cancel, replay, solo, setSolo, stage, round,
+    speaking: delivery === 'playing', waiting: delivery === 'pending',
     voice: selectedVoice, setVoice, audioMode: output,
     preparing: stage != null && stage !== 'go',
     resume: () => prepare(engine.current, {

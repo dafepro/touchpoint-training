@@ -262,6 +262,16 @@ test('Start with audio briefs each timed drill before Go and saves the last inte
 
 test('warm-up and cooldown count in around a rep drill, and Repeat keeps the edited rep count', async ({ page }, testInfo) => {
   await observePlayback(page)
+  // Observe generation separately from output. The first drill should be
+  // queued silently during warm-up, then reused for both Skip and Repeat.
+  await page.addInitScript(() => {
+    window.firstDrillRequests = []
+    const post = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function (message, ...args) {
+      if (/^Glute bridges/i.test(message?.text)) window.firstDrillRequests.push(message.text)
+      return post.call(this, message, ...args)
+    }
+  })
   const sample = structuredClone(catalog)
   const practice = sample.assignments[0]
   practice.note = 'Warm up for 60 seconds with easy marching. After the final set, walk easily for 3 seconds.'
@@ -272,6 +282,9 @@ test('warm-up and cooldown count in around a rep drill, and Repeat keeps the edi
   await loadPractice(page, sample)
   await enableCoach(page)
   await expect.poll(() => transcript(page), { timeout: 19_000 }).toMatch(/easy marching.*three\. two\. one\. go!/i)
+  const prepared = await page.evaluate(() => window.firstDrillRequests)
+  expect(prepared).toEqual([expect.stringMatching(/glute bridges.*lift your hips.*2 seconds.*tap done/i)])
+  expect(await transcript(page)).not.toMatch(/glute bridges/i)
   await button(page, 'Skip to set 1').click()
   await expect.poll(() => transcript(page), { timeout: 15_000 }).toMatch(/glute bridges.*lift your hips.*2 seconds.*tap done/i)
   const actual = controls(page).getByRole('spinbutton', { name: 'Reps to record' })
@@ -281,6 +294,7 @@ test('warm-up and cooldown count in around a rep drill, and Repeat keeps the edi
   const beforeRepeat = await cueCount(page)
   await repeat(page).click()
   await expect.poll(() => transcript(page, beforeRepeat)).toMatch(/2 seconds/i)
+  expect(await page.evaluate(() => window.firstDrillRequests)).toEqual(prepared)
   await expect(actual).toHaveValue('2')
   await button(page, 'Done · 2 reps').click()
   await expect.poll(() => transcript(page), { timeout: 15_000 }).toMatch(/walk easily/i)
