@@ -138,6 +138,45 @@ describe('browser resource cleanup', () => {
 })
 
 describe('hands-free field settings', () => {
+  it.each([false, true])('sets the other audio preference silently with spoken=%s', spoken => {
+    const blocked = vi.fn(() => { throw new Error('The picker must stay silent') })
+    vi.stubGlobal('AudioContext', blocked)
+    vi.stubGlobal('Audio', blocked)
+    const coach = { audioMode: 'session', setSolo: vi.fn(), setVoice: blocked, replay: blocked, toggle: blocked }
+    const view = render(<FieldControls {...state} spoken={spoken} coach={coach} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Field settings' }))
+    const group = screen.getByRole('group', { name: 'Music & podcasts' })
+    expect(group.textContent).toContain('While coach speaks')
+    expect(group.textContent).toContain('Your phone and app')
+    const pause = screen.getByRole('radio', { name: 'Pause' })
+    const mix = screen.getByRole('radio', { name: 'Mix' })
+    expect(pause.checked).toBe(true)
+    expect(pause.name).not.toBe(screen.getByRole('radio', { name: 'Max' }).name)
+    fireEvent.click(mix)
+    expect(coach.setSolo).toHaveBeenCalledWith(false)
+    view.rerender(<FieldControls {...state} spoken={spoken} coach={{ ...coach, solo: false }} />)
+    expect(mix.checked).toBe(true)
+    fireEvent.click(pause)
+    expect(coach.setSolo).toHaveBeenLastCalledWith(true)
+    expect(blocked).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['android', /Music and podcasts may get quieter/],
+    ['system', /Your phone controls other audio/]
+  ])('shows only a hint during speech on %s', (audioMode, hint) => {
+    const coach = { audioMode, solo: true, setSolo: vi.fn() }
+    const view = render(<FieldControls {...state} coach={coach} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Field settings' }))
+    expect(screen.queryByText(hint)).toBeNull()
+    expect(screen.queryByRole('radio', { name: 'Pause' })).toBeNull()
+    view.rerender(<FieldControls {...state} spoken coach={coach} />)
+    expect(screen.getByText(hint)).toBeTruthy()
+    expect(screen.queryByRole('group', { name: 'Music & podcasts' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Pause music for cues' })).toBeNull()
+    expect(coach.setSolo).not.toHaveBeenCalled()
+  })
+
   it.each(['off', 'on'])('selects a voice silently with coach %s', status => {
     const blocked = vi.fn(() => { throw new Error('No audio or downloads during setup') })
     vi.stubGlobal('AudioContext', blocked)

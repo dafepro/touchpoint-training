@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createFieldVoice } from '../lib/field-voice.js'
+import { audioMode, pauseDuringSpeech, saveMusicPreference } from '../lib/voice/audio-focus.js'
 import { COACH_VOICES, getCoachVoice, saveCoachVoice } from '../lib/coach-voices.js'
 import { coachCue, coachIntro, countIn, startCues, upcomingCoachLines } from '../domain/coach-script.js'
 import { COACH_ROUND_SECONDS } from '../domain/session.js'
@@ -25,10 +26,16 @@ export default function useHandsFreeSets(options) {
   const previous = useRef(null)
   const [status, setStatus] = useState('off')
   const [speaking, setSpeaking] = useState(false)
-  const [solo, setSolo] = useState(false)
+  const [solo, chooseSolo] = useState(pauseDuringSpeech)
+  const [output, setOutput] = useState(audioMode)
   const [stage, setStage] = useState(null)
   const [round, setRound] = useState(false)
   const [selectedVoice, selectVoice] = useState(getCoachVoice)
+
+  function setSolo(value) {
+    chooseSolo(value)
+    saveMusicPreference(value)
+  }
 
   function setVoice(id) {
     if (id === selectedVoice || !COACH_VOICES.some(v => v.id === id)) return
@@ -67,6 +74,7 @@ export default function useHandsFreeSets(options) {
 
   async function enable(launch) {
     if (engine.current) return
+    setOutput(audioMode())
     const initial = latest.current
     if (!canPlay(initial)) return
     const { interrupt, setHandsFreeSession, drill, sessionId } = initial
@@ -105,7 +113,7 @@ export default function useHandsFreeSets(options) {
     return enable()
   }
 
-  function speak(voice, cue, { onPlay, onEnd, budget } = {}) {
+  function speak(voice, cue, { onPlay, onEnd, budget, beats, continuing } = {}) {
     if (!cue || (cue.optional && voice.busy)) return
     const token = ++voice.sequence
     const active = () => engine.current === voice && token === voice.sequence
@@ -119,7 +127,9 @@ export default function useHandsFreeSets(options) {
     }
     void voice.player.speak(cue.text, ended, {
       sound: cue.sound, shortText: cue.shortText, maxSeconds: budget, solo,
-      onPlay: () => { if (active()) onPlay?.() }
+      continuing, beats,
+      onModeChange: mode => { if (active()) setOutput(mode) },
+      onPlay: offset => { if (active()) onPlay?.(offset) }
     }).catch(() => {
       if (active()) release('error', true)
     })
@@ -163,24 +173,30 @@ export default function useHandsFreeSets(options) {
     }
     function beat(index) {
       if (!valid()) return
-      const go = index === countIn.length - 1
-      speak(voice, { text: countIn[index] }, { onPlay: () => {
-        if (!valid()) return cancel()
-        if (!go) {
-          setStage(3 - index)
-          delay(() => beat(index + 1), 1000)
-          return
+      const grouped = output === 'android'
+      speak(voice, { text: countIn[index] }, {
+        beats: grouped ? countIn : undefined,
+        continuing: !grouped && index < countIn.length - 1,
+        onPlay: (offset = 0) => {
+          if (!valid()) return cancel()
+          const step = index + offset
+          if (step < countIn.length - 1) {
+            setStage(3 - step)
+            if (!grouped) delay(() => beat(step + 1), 1000)
+            return
+          }
+          voice.preparing = false
+          voice.started = key
+          setStage('go')
+          advance(voice)
+          voice.timeout = setTimeout(() => setStage(null), 850)
         }
-        voice.preparing = false
-        voice.started = key
-        setStage('go')
-        advance(voice)
-        voice.timeout = setTimeout(() => setStage(null), 850)
-      } })
+      })
     }
     setStage('listen')
     let beatsReady
     speak(voice, coachIntro(state, { replay, resume }), {
+      continuing: true,
       onEnd: () => {
         const sequence = voice.sequence
         const start = ok => {
@@ -292,7 +308,7 @@ export default function useHandsFreeSets(options) {
 
   return {
     status, toggle, cancel, replay, speaking, solo, setSolo, stage, round,
-    voice: selectedVoice, setVoice,
+    voice: selectedVoice, setVoice, audioMode: output,
     preparing: stage != null && stage !== 'go',
     resume: () => prepare(engine.current, {
       // A partially worked row may predate the coach. Always explain it

@@ -6,24 +6,28 @@ import { fieldCue } from '../domain/field-cues.js'
 import { COACH_VOICES } from '../lib/coach-voices.js'
 import '../styles/coach-voices.css'
 
-function CoachVoicePicker({ coach }) {
+const audioOptions = [{ id: 'pause', name: 'Pause' }, { id: 'mix', name: 'Mix' }]
+
+function CoachPicker({ title, hint, options, value, onChange, note }) {
   const group = useId()
-  const selected = COACH_VOICES.find(voice => voice.id === coach.voice) ?? COACH_VOICES[0]
+  const selected = options.find(option => option.id === value) ?? options[0]
   return (
-    <fieldset className="pb-voice-picker" aria-labelledby={group} aria-describedby={group + '-hint'}>
+    <fieldset className="pb-voice-picker" aria-labelledby={group}
+      aria-describedby={note ? group + '-hint ' + group + '-note' : group + '-hint'}>
       <legend>
-        <span id={group}>Coach voice</span>
-        <small id={group + '-hint'}>{coach.status === 'on' ? 'Changes on next cue' : '~34 MB on first use'}</small>
+        <span id={group}>{title}</span>
+        <small id={group + '-hint'}>{hint}</small>
       </legend>
       <div className="pb-voice-options">
-        {COACH_VOICES.map(({ id, name }) => (
+        {options.map(({ id, name }) => (
           <label key={id}>
             <input type="radio" name={group} value={id} checked={id === selected.id}
-              onChange={() => coach.setVoice(id)} />
+              onChange={() => onChange(id)} />
             <span>{id === selected.id && <Icon name="check" size={15} />}{name}</span>
           </label>
         ))}
       </div>
+      {note && <small id={group + '-note'} className="pb-music-note">{note}</small>}
     </fieldset>
   )
 }
@@ -185,7 +189,21 @@ export default function FieldControls({ large, onLarge, onOpen, spoken = false, 
       </button>
       {open && (
         <Dialog title="Field settings" className="pb-field-dialog" onClose={() => setOpen(false)}>
-          {typeof coach?.setVoice === 'function' && <CoachVoicePicker coach={coach} />}
+          {typeof coach?.setVoice === 'function' && (
+            <CoachPicker title="Coach voice" options={COACH_VOICES} value={coach.voice} onChange={coach.setVoice}
+              hint={coach.status === 'on' ? 'Changes on next cue' : '~34 MB on first use'} />
+          )}
+          {coach?.audioMode === 'session' && (
+            <CoachPicker title="Music & podcasts" hint="While coach speaks" options={audioOptions}
+              value={coach.solo === false ? 'mix' : 'pause'} onChange={id => coach.setSolo(id === 'pause')}
+              note="Your phone and app decide if playback pauses or gets quieter." />
+          )}
+          {spoken && coach?.audioMode === 'android' && (
+            <p className="pb-music-note">Music and podcasts may get quieter while the coach speaks.</p>
+          )}
+          {spoken && coach?.audioMode === 'system' && (
+            <p className="pb-music-note">Your phone controls other audio while the coach speaks.</p>
+          )}
           <div className="pb-field-options">
             {onLarge && <button
               type="button"
@@ -196,11 +214,6 @@ export default function FieldControls({ large, onLarge, onOpen, spoken = false, 
             >
               <Icon name="expand" /> Large display
             </button>}
-            {spoken && coach && navigator.audioSession?.type && (
-              <button type="button" aria-label="Pause music for cues" aria-pressed={coach.solo} onClick={() => coach.setSolo(!coach.solo)}>
-                <Icon name="volume" /> Pause music for cues
-              </button>
-            )}
             {!spoken && <button type="button" aria-label="Audible cues" title="Audible cues" aria-pressed={sound} onClick={toggleSound}>
               <Icon name={sound ? 'volume' : 'muted'} /> Audible cues
             </button>}
@@ -241,11 +254,8 @@ export default function FieldControls({ large, onLarge, onOpen, spoken = false, 
               : `${audioStatus} · ${wakeStatus}`}
           </p>
           {spoken ? (
-            <>
-              <p>Keep the app open. Your timer starts on Go. Timed sets and rest run automatically.
-                Self-paced drills last one minute. Tap Done for reps.</p>
-              {coach?.solo && <p>Your phone and music app decide whether playback pauses or gets quieter.</p>}
-            </>
+            <p>Keep the app open. Timers start on Go. Rest is automatic.
+              Self-paced drills last one minute. Tap Done for reps.</p>
           ) : sound && <p>Keep this page visible for sound.</p>}
         </Dialog>
       )}

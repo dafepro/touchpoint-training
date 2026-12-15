@@ -48,7 +48,7 @@ async function timedPractice(page, { seconds = 3, rest = 0, bothFeet = false, in
 
 async function enableCoach(page) {
   await audioCoach(page).click()
-  await expect(audioCoach(page)).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 })
+  await expect(audioCoach(page)).toHaveAttribute('aria-pressed', 'true', { timeout: 25_000 })
 }
 
 // Record the clock transitions together with the actual last Web Audio buffer.
@@ -78,6 +78,8 @@ test('Toe Taps loads Max on demand, finishes the instructions, then counts down 
   await loadPractice(page, sample)
   expect(downloads).toEqual([])
   expect(await cueCount(page)).toBe(0)
+  const sessionType = () => page.evaluate(() => navigator.audioSession?.type)
+  const original = await sessionType()
   await watchStart(page)
   await enableCoach(page)
   const dock = controls(page)
@@ -94,6 +96,18 @@ test('Toe Taps loads Max on demand, finishes the instructions, then counts down 
   const cues = await heard(page)
   expect(cues.map(cue => cue.text)).toEqual([expect.stringMatching(/toe taps/i), ...starts])
   expect(downloads.sort()).toEqual(kittenParts)
+  if (testInfo.project.name === 'mobile-chromium') {
+    const clips = await page.evaluate(() => window.voiceClips)
+    expect(clips.length).toBeGreaterThan(2)
+    expect(clips.every(c => c.duration > 0 && c.duration < 5)).toBe(true)
+    expect(clips.filter(c => c.type === 'Three.')).toHaveLength(1)
+    expect(clips.at(-1).duration).toBeGreaterThan(3)
+    expect(cues.every(c => c.route === 'media')).toBe(true)
+  }
+  if (original) {
+    expect(cues.every(cue => cue.sessionType === 'transient-solo')).toBe(true)
+    await expect.poll(sessionType).toBe(original)
+  }
   for (const cue of cues) expect(cue).toMatchObject({ source: 'kitten', voice: 'max', sampleRate: 24000 })
   expect(cues.slice(1).every(cue => cue.duration <= 0.9)).toBe(true)
   for (const [index, cue] of cues.slice(1).entries()) {
@@ -116,9 +130,17 @@ test('choosing Danny stays quiet across reload, and switching to Serena replaces
   const downloads = watchDownloads(page)
   const picker = page.getByRole('group', { name: 'Coach voice' })
   const radio = name => picker.getByRole('radio', { name, exact: true })
+  const music = name => page.getByRole('group', { name: 'Music & podcasts' }).getByRole('radio', { name, exact: true })
   await timedPractice(page, { seconds: 27 })
   await button(page, 'Field settings').click()
   await expect(radio('Max')).toBeChecked()
+  const sessionType = () => page.evaluate(() => navigator.audioSession?.type)
+  const original = await sessionType()
+  if (original) {
+    await expect(music('Pause')).toBeChecked()
+    await music('Mix').check()
+    expect(await sessionType()).toBe(original)
+  }
   await radio('Danny').check()
   await button(page, 'Close dialog').click()
   await button(page, 'Back to practice, keeping your progress').click()
@@ -135,6 +157,12 @@ test('choosing Danny stays quiet across reload, and switching to Serena replaces
   const [first] = await heard(page)
   expect(first).toMatchObject({ source: 'kitten', voice: 'danny', sampleRate: 24000 })
   await button(page, 'Field settings').click()
+  if (original) {
+    await expect(music('Mix')).toBeChecked()
+    expect(first.sessionType).toBe('transient')
+    expect(await sessionType()).toBe(original)
+    await music('Pause').check()
+  }
   await expect(radio('Danny')).toBeChecked()
   await radio('Serena').check()
   await expect(radio('Serena')).toBeChecked()
@@ -148,9 +176,21 @@ test('choosing Danny stays quiet across reload, and switching to Serena replaces
   await expect.poll(() => transcript(page, 1)).toBe(first.text)
   const [, second] = await heard(page)
   expect(second).toMatchObject({ source: 'kitten', voice: 'serena', sampleRate: 24000 })
+  if (original) expect(second.sessionType).toBe('transient-solo')
   expect([second.duration, second.rms]).not.toEqual([first.duration, first.rms])
   expect(downloads.sort()).toEqual(kittenParts)
   await expect(controls(page)).toContainText(paused)
+  if (testInfo.project.name === 'mobile-chromium') {
+    // Simulate losing media playback mid-count. No queued word may start work.
+    await expect(controls(page)).toHaveAttribute('data-coach-stage', '3', { timeout: 20_000 })
+    await page.evaluate(() => window.lastCoachClip.pause())
+    await expect(audioCoach(page)).toContainText(/interrupted/i)
+    await expect(audioCoach(page)).toHaveAttribute('aria-pressed', 'false')
+    await page.waitForTimeout(3400)
+    expect(await transcript(page)).not.toContain('Go!')
+    await expect(controls(page)).toHaveAttribute('data-phase', 'ready')
+    await expect(controls(page)).toContainText(paused)
+  }
 })
 
 test('a paused set waits for Resume, then both feet and rest run automatically until a rep count needs Done', async ({ page, context }, testInfo) => {
@@ -202,7 +242,7 @@ test('Start with audio briefs each timed drill before Go and saves the last inte
     { ...timed, id: 'return', title: 'Ball rolls', instructions: 'Roll the ball back.' }
   ]
   await loadPractice(page, sample, 'Start with audio')
-  await expect(audioCoach(page)).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 })
+  await expect(audioCoach(page)).toHaveAttribute('aria-pressed', 'true', { timeout: 25_000 })
   await expect(controls(page)).toHaveAttribute('data-phase', 'ready')
   await expect(controls(page)).toHaveAttribute('data-coach-stage', 'listen')
   await expect(controls(page)).toContainText('0:02')

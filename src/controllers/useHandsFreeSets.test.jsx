@@ -37,6 +37,25 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.resetAllMocks(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 describe('coach voice selection', () => {
+  it('defaults to pause and saves Mix locally without claiming the session or starting audio', async () => {
+    const audioSession = { type: 'auto' }
+    vi.stubGlobal('navigator', { audioSession })
+    const { view } = runner()
+    expect(view.result.current).toMatchObject({ solo: true, audioMode: 'session' })
+    act(() => view.result.current.setSolo(false))
+    expect(audioSession.type).toBe('auto')
+    expect(createFieldVoice).not.toHaveBeenCalled()
+    view.unmount()
+    const next = runner()
+    expect(next.view.result.current.solo).toBe(false)
+    await next.toggle()
+    expect(next.voice.speak.mock.lastCall[2]).toMatchObject({ solo: false, continuing: true })
+    expect(next.view.result.current.status).toBe('on')
+    next.end()
+    tick(350)
+    expect(next.voice.speak.mock.lastCall[2]).toMatchObject({ solo: false, continuing: true })
+  })
+
   it('remembers a silent choice and applies it before enabling the next session', async () => {
     const { view } = runner()
     expect(view.result.current.voice).toBe('max')
