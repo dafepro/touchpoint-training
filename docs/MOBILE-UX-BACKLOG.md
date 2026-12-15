@@ -24,6 +24,7 @@ Two independent mobile walkthroughs on December 1, 2026 followed a featured prac
 | 18 | Implemented and verified | Let the player choose by the soccer skill they want to play. | Shooting, Dribbling, Passing and Pick for me lead to playable options with time and gear. If space is the limiting factor, the player can choose a suitable footprint directly. |
 | 19 | Implemented and verified | Keep demonstrations useful with YouTube blocked. | On a restricted phone, opening a demo still shows the movement cue and either a visual sequence or a coach-provided hosted clip. One tap returns to the same set. |
 | 20 | Implemented · physical device checks pending | Let music or a podcast play during practice and request a brief pause or lower volume while the coach speaks. | Normal start and resume stay silent. Guidance gives audio back after Go or the end of a standalone cue, and on pause, help, exit or interruption. Confirm behavior on iPhone and Android with a separate app. |
+| 21 | Implemented and verified in browsers | Reduce the quiet wait before the next drill. Show when the coach is preparing instructions. | After the warm-up countdown, skip to the first set without generating the same instruction twice. Keep the waveform still until playback starts and the timer stopped until Go. Cancelling during preparation stays silent. |
 
 Items 15–20 follow the December 11 player-flow review. The December 14 request limits music coordination to spoken prompts. Music can continue between prompts and throughout silent rest periods.
 
@@ -148,6 +149,12 @@ On browsers with the [Audio Session API](https://www.w3.org/TR/audio-session/#au
 On Chrome for Android, dynamic speech uses local WAV clips under [Chromium’s five-second transient media threshold](https://chromium.googlesource.com/chromium/src/+/HEAD/media/base/media_content_type.cc). This lets [Chrome request a temporary volume reduction](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/content/public/android/java/src/org/chromium/content/browser/AudioFocusDelegate.java). The four countdown words share a clip. Go uses its playback position. If media playback is unavailable before the first word, the coach can still use Web Audio. A partial instruction never restarts on its own.
 
 For physical verification, start a podcast or music in another app, then explicitly start a guided practice. Listen for a clear briefing, an uninterrupted count and a return to the other audio after Go. Check one rest instruction, Repeat, pause mid-count, opening help and leaving the app. Try a headset and the phone speaker. Confirm manual start, changing settings and returning to the practice stay silent. The browser, operating system and other player ultimately decide whether audio pauses, gets quieter or continues unchanged.
+
+## Item 21 verification
+
+The coach prepares the first drill during the warm-up and the next set during work, including transitions with no rest. Only the current instruction can play. Preparing… appears after 400 ms so it does not flash between cached cues. The waveform and Listen label follow actual playback. A failed model run gets one retry within the original deadline before playback. Leaving, pausing, opening help or changing voices still cancels pending speech.
+
+In muted phone layouts with Agility foundations, the time from tapping Skip after the warm-up countdown to starting the Glute bridges audio fell from 3.33 s to 33 ms in WebKit and from 3.43 s to 42 ms in Chromium. These are local measurements of the browser playback event. Skipping on the first word still took about 3.3 s because the instruction was still being generated. Delaying generation and then pausing left Toe Taps silent at 45 seconds in both browsers.
 
 ## Visual checks across the backlog
 

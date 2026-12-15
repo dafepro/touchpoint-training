@@ -95,7 +95,9 @@ describe('coach voice selection', () => {
       pending.reject(new Error('Old voice cancelled'))
     })
     tick(30000)
-    expect(view.result.current).toMatchObject({ status: 'on', stage: 'listen', speaking: true })
+    expect(view.result.current).toMatchObject({ status: 'on', stage: 'listen', waiting: true, speaking: false })
+    act(() => voice.speak.mock.lastCall[2].onPlay())
+    expect(view.result.current).toMatchObject({ waiting: false, speaking: true })
     expect(lines()).toHaveLength(2)
     expect(initial.advance).not.toHaveBeenCalled()
     expect(initial.interrupt).not.toHaveBeenCalled()
@@ -103,6 +105,47 @@ describe('coach voice selection', () => {
 })
 
 describe('spoken set control', () => {
+  it('silently prepares the first drill without making the warm-up wait for it', async () => {
+    const warmup = { cue: 'March for a minute.', durationSec: 60, elapsedSec: 0 }
+    const { voice, view, lines, toggle, update, end, play, initial } = runner({ phase: 'warmup', warmup, seconds: 60 })
+    const prefetch = Promise.withResolvers()
+    voice.prime.mockResolvedValueOnce(true).mockReturnValueOnce(prefetch.promise)
+    await toggle()
+    update({ paused: true })
+    expect(voice.prime.mock.calls[0][0]).toEqual(['Three.', 'Two.', 'One.', 'Go!'])
+    const [next] = voice.prime.mock.calls[1][0]
+    expect(next).toMatch(/Cone touches.*Left foot.*30 seconds/i)
+    expect(lines()).toEqual([warmup.cue])
+    expect(view.result.current).toMatchObject({ waiting: true, speaking: false })
+    play()
+    expect(view.result.current).toMatchObject({ waiting: false, speaking: true })
+    end()
+    await act(async () => {})
+    tick(350)
+    expect(lines().at(-1)).toBe('Three.')
+    act(() => view.result.current.cancel())
+    update({ phase: 'ready', warmup: null, handledWarmupCue: warmup.cue, seconds: null })
+    expect(lines().at(-1)).toBe(next)
+    await act(async () => { prefetch.resolve(false) })
+    tick(5000)
+    expect(lines()).toEqual([warmup.cue, 'Three.', next])
+    expect(initial.advance).not.toHaveBeenCalled()
+    expect(view.result.current.status).toBe('on')
+  })
+
+  it('drops late preparation when the player opens help', async () => {
+    const { voice, view, toggle, update, initial } = runner()
+    await toggle()
+    const [, ended, { onPlay }] = voice.speak.mock.lastCall
+    update({ blocked: true })
+    act(() => { onPlay(); ended() })
+    update({ blocked: false })
+    tick(5000)
+    expect(view.result.current).toMatchObject({ waiting: false, speaking: false, stage: null })
+    expect(voice.speak).toHaveBeenCalledOnce()
+    expect(initial.advance).not.toHaveBeenCalled()
+  })
+
   it('generates the stop call in advance and holds the next beat when the audio clock lags', async () => {
     const drill = { id: 'cones', title: 'Left touches', instructions: 'Use small touches.', mode: 'time', restSec: 3 }
     const { voice, toggle, lines, end, play } = runner({ drill })

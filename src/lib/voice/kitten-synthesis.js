@@ -144,13 +144,26 @@ export async function createKittenSynth({ ort, phonemize, model, voices }) {
     const style = Object.hasOwn(voices, voiceName) && voices[voiceName]
     if (!(style instanceof Float32Array) || style.length !== STYLE_WIDTH * STYLE_ROWS)
       throw new Error('Missing coach voice')
+    // A model run can fail or return unusable samples even after setup.
+    // Retry just that part once per cue, within the same worker deadline.
+    // Validation happens outside this retry and nothing has been played yet.
+    let retried = false
+    async function renderPart(phones, beat = false) {
+      try {
+        return await render(phones, style, beat)
+      } catch (error) {
+        if (retried || disposed) throw error
+        retried = true
+        return render(phones, style, beat)
+      }
+    }
     const beat = beats.indexOf(text)
     if (beat !== -1) {
       if (!countIns.has(voiceName)) {
         // Kitten's English phone tokens for "Three. Two. One. Go!". The
         // two lighter voices need a longer pause between "Two" and "One".
         const phones = voiceName === 'max' ? 'θɹˈi. tˈu. wˈʌn. ɡˈO!' : 'θɹˈi. tˈu... wˈʌn. ɡˈO!'
-        const words = await render(phones, style, true)
+        const words = await renderPart(phones, true)
         if (disposed) throw new Error('Voice unavailable')
         countIns.set(voiceName, words)
       }
@@ -162,7 +175,7 @@ export async function createKittenSynth({ ort, phonemize, model, voices }) {
     let length = 0
     for (const part of pieces) {
       if (disposed) throw new Error('Voice unavailable')
-      const samples = await render(part, style)
+      const samples = await renderPart(part)
       if (disposed) throw new Error('Voice unavailable')
       if (audio.length) length += PAUSE
       length += samples.length

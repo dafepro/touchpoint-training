@@ -95,6 +95,31 @@ describe('audio coach', () => {
     expect(coachCue(state, { ...state, row: next, phase: 'rest' })).toEqual({ text: 'Rest.', sound: 'rest' })
   })
 
+  it('prepares the exact first briefing while warming up, without repeating the warm-up', () => {
+    const cue = 'Warm up for 4 minutes with easy marching.'
+    const drill = { ...taps.drill, instructions: 'Setup: ' + cue + ' Put down two cones.\nTap the ball.' }
+    const state = { ...taps, drill, phase: 'warmup', warmup: { cue, durationSec: 240 }, seconds: 240 }
+    const [first, reminder] = upcomingCoachLines(state)
+    expect(first).toBe(coachIntro({ ...taps, drill, phase: 'ready', handledWarmupCue: cue }).text)
+    expect(first).toMatch(/toe taps.*40 seconds.*two cones.*tap the ball/i)
+    expect(first).not.toMatch(/marching/i)
+    expect(reminder).toMatch(/Halfway/)
+  })
+
+  it.each([0, 30])('prepares the next drill before a %i second rest or a skip', restSec => {
+    const drill = { ...taps.drill, id: 'taps', restSec }
+    const nextDrill = { id: 'passes', mode: 'reps', title: 'Target passes', instructions: 'Pass to a wall.' }
+    const row = { ...taps.row, drillId: drill.id }
+    const next = { id: 'next', drillId: nextDrill.id, side: 'right', mode: 'reps', setNumber: 1, target: 7 }
+    const state = { ...taps, drill, row, completedCount: 0, totalCount: 2,
+      sessionRows: [row, next], assignment: { drills: [drill, nextDrill] } }
+    const lines = upcomingCoachLines(state)
+    const instruction = coachIntro({ ...state, drill: nextDrill, row: next }).text
+    expect(lines.at(-1)).toBe(instruction)
+    expect(instruction).toMatch(/target passes.*right foot.*7 reps.*pass to a wall/i)
+    expect(lines.some(text => text.startsWith('Rest'))).toBe(restSec > 0)
+  })
+
   it('keeps even a short target out of the briefing and gives the correct side again on resume', () => {
     const next = work({
       title: 'Ball rolls', instructions: 'Setup: Set out a ball.\nRoll the ball back.', mode: 'time', durationSec: 3
